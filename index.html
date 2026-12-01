@@ -13,7 +13,7 @@
   html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);overflow:hidden;overscroll-behavior:none;
     font:14px/1.45 ui-sans-serif,-apple-system,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
   .stage{position:fixed;inset:0;height:100dvh;overflow:hidden;background:radial-gradient(ellipse 60% 70% at 45% 55%,#19202a 0%,#0c0f14 60%,#080a0e 100%)}
-  svg#scene{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none;touch-action:none}
+  svg#scene{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none;touch-action:manipulation}
   svg#scene :focus{outline:none}
 
   /* svg styling */
@@ -26,9 +26,7 @@
   .listening .rings{opacity:1}
 
   .pwrbtn{cursor:pointer;outline:none}
-  #part-3{cursor:grab}
-  .dragging,.dragging *{cursor:grabbing!important}
-  #usbc,#plug,#cableHit{cursor:pointer}
+  #part-3,#usbc,#plug,#cableHit{cursor:pointer}
   #plug:focus{outline:none}
   /* machine runs as normal without the mic; only the mic's own lights stay dark */
   .nomic .mled{opacity:.06;animation:none}
@@ -294,8 +292,8 @@ function mic(){
 const poly3=(a3,fill,extra='')=>poly(a3,fill,extra);
 
 /* ---------- cable ---------- */
-let tablePos=[45,185];                 // where the mic sits on the table (draggable; remembered)
-const MIC_R=27;
+const TABLE=[45,185];                 // where the mic sits on the table, in front of the case
+const TABLE_EXIT=[3.4,-26.8,4];      // cable leaves the puck on the side facing the USB port
 /* USB-C cable: plug drawn in its plugged-in pose; moved as a whole to lie on the table when unplugged */
 const UC={cx:103.5, tip:93.5, zb:8.6, len:18};           // plugged-in pose (zb = bottom of the overmold)
 const UC_REST={cx:118, tip:140};                        // lying on the table, pointing at the case
@@ -499,60 +497,7 @@ const pressPower=fromMic=>{ if(fromMic && !uaIn) return; setPower(!powered); };
 // Phones have no space bar, so there a tap anywhere else (desk or case) explodes / closes it.
 let lastPointer='mouse';
 svg.addEventListener('pointerdown',e=>{ lastPointer=e.pointerType||'mouse'; });
-/* drag the mic anywhere on the table; drop it on the box to put it back in its recess */
-const drag={on:false,moved:false,id:null,sx:0,sy:0,cx:0,cy:0,off:[0,0],z:0};
-let micCur=null, settle=1, suppressClick=false, cam={tx:0,ty:0,k:1,init:false};
-function toTable(clientX,clientY,z){
-  const pt=svg.createSVGPoint(); pt.x=clientX; pt.y=clientY;
-  const q=pt.matrixTransform(svg.getScreenCTM().inverse());
-  const X=(q.x-cam.tx)/cam.k, Y=(q.y-cam.ty)/cam.k;
-  const a=(X-OX)/CX, b=(Y-OY+z*CZ)/CY;       // a = x-y, b = x+y
-  return [(a+b)/2,(b-a)/2];
-}
-const inBox=(x,y)=>x>0&&x<W&&y>0&&y<D;
-function pushOut(p,x0,y0,x1,y1,r){
-  const qx=clamp(p[0],x0,x1), qy=clamp(p[1],y0,y1), dx=p[0]-qx, dy=p[1]-qy, d=Math.hypot(dx,dy);
-  if(d>=r) return p;
-  if(d<1e-6) return [p[0],y1+r];
-  return [qx+dx/d*r, qy+dy/d*r];
-}
-function placeOnTable(p){
-  p=[clamp(p[0],-120,280),clamp(p[1],-100,300)];
-  p=pushOut(p,0,0,W,D,MIC_R+2);                                   // not into the case
-  p=pushOut(p,PH.x0,PH.y0,PH.x1,PH.y1,MIC_R+2);                   // not onto the phone
-  return p;
-}
-svg.addEventListener('pointerdown',e=>{
-  const t=e.target;
-  if(!(t.closest&&t.closest('#part-'+MIC)) || t.closest('#micPwr')) return;
-  drag.on=true; drag.moved=false; drag.id=e.pointerId; drag.sx=drag.cx=e.clientX; drag.sy=drag.cy=e.clientY;
-  svg.setPointerCapture(e.pointerId);
-});
-svg.addEventListener('pointermove',e=>{
-  if(!drag.on||e.pointerId!==drag.id) return;
-  drag.cx=e.clientX; drag.cy=e.clientY;
-  if(!drag.moved && Math.hypot(drag.cx-drag.sx,drag.cy-drag.sy)>5){
-    drag.moved=true; svg.classList.add('dragging');
-    const c=micCur||[65,50,TH-RDEP];
-    drag.z=c[2]+8;
-    const g=toTable(drag.sx,drag.sy,drag.z); drag.off=[c[0]-g[0],c[1]-g[1]];
-  }
-});
-function endDrag(e){
-  if(!drag.on||(e&&e.pointerId!==drag.id)) return;
-  drag.on=false; svg.classList.remove('dragging');
-  if(!drag.moved) return;                          // a plain click: handled by the click listener
-  suppressClick=true; setTimeout(()=>suppressClick=false,0);
-  const g=toTable(drag.cx,drag.cy,drag.z), raw=[g[0]+drag.off[0],g[1]+drag.off[1]];
-  if(inBox(raw[0],raw[1])){ onTable=false; mPos=0; }
-  else { tablePos=placeOnTable(raw); onTable=true; mPos=1; }
-  settle=0;
-}
-svg.addEventListener('pointerup',endDrag);
-svg.addEventListener('pointercancel',endDrag);
-
 svg.addEventListener('click',e=>{
-  if(suppressClick){ suppressClick=false; return; }
   if(e.target.closest&&e.target.closest('#usbc')){ setUsbc(!ucIn); return; }
   if(e.target.closest&&e.target.closest('#plug,#cableHit')){ setMicUsb(!uaIn); return; }
   if(isPwr(e.target)) pressPower(!!e.target.closest('#micPwr'));
@@ -586,41 +531,19 @@ function frame(now){
   mPos=reduce?(onTable?1:0):clamp(mPos+(onTable?1:-1)*dt/1.2);
   const rise=sstep(0,.3,mPos), hz=sstep(.25,.75,mPos), down=sstep(.6,1,mPos);
   const zIn=TH-RDEP+off[MIC], zTab=0;
-  let mc=[lerp(65,tablePos[0],hz), lerp(50,tablePos[1],hz), lerp(zIn,zTab,down)+40*rise*(1-down)];
-  if(drag.on&&drag.moved){
-    const g=toTable(drag.cx,drag.cy,drag.z), raw=[g[0]+drag.off[0],g[1]+drag.off[1]];
-    const over=inBox(raw[0],raw[1]);
-    const p=over?raw:placeOnTable(raw);
-    drag.z+=((over?TH+6:8)-drag.z)*Math.min(1,dt*14);
-    const tgt=[p[0],p[1],drag.z];
-    micCur=micCur?micCur.map((v,k)=>v+(tgt[k]-v)*Math.min(1,dt*20)):tgt;
-    mc=micCur;
-  } else if(settle<1 && micCur){
-    settle=Math.min(1,settle+dt/.45);
-    micCur=micCur.map((v,k)=>v+(mc[k]-v)*Math.min(1,dt*14));
-    if(settle>=1) micCur=mc.slice();
-    mc=micCur;
-  } else micCur=mc.slice();
-  const dragging=drag.on&&drag.moved;
+  const mc=[lerp(65,TABLE[0],hz), lerp(50,TABLE[1],hz), lerp(zIn,zTab,down)+40*rise*(1-down)];
   const dx=mc[0]-65, dy=mc[1]-50, dz=mc[2]-(TH-RDEP);
   const msx=(dx-dy)*CX, msy=(dx+dy)*CY-dz*CZ;
   groups[MIC].forEach(g=>g.setAttribute('transform',`translate(${f(msx)} ${f(msy)})`));
   const lidY=-off[LID]*CZ;
   $('micClip').setAttribute('transform',`translate(${f(-msx)} ${f(-msy+lidY)})`);
-  if(mPos>.1||dragging) $('micBody').removeAttribute('clip-path'); else $('micBody').setAttribute('clip-path','url(#micClip)');
+  if(mPos>.1) $('micBody').removeAttribute('clip-path'); else $('micBody').setAttribute('clip-path','url(#micClip)');
   // the cable is drawn under the mic once it sits on the table (it leaves from the side facing the box)
-  const cl=$('cableLayer'), micG=$('part-'+MIC), camG=$('cam');
-  const onTbl=dragging||hz>.5;
-  const behind=onTbl && !inBox(mc[0],mc[1]) && !(mc[1]>D-MIC_R*.3 || mc[0]>W-MIC_R*.3);
-  // painter order: behind the case -> [cable, mic] before it; on the table -> lid, cable, mic; in the box -> lid, mic, cable
-  const [first,second]=onTbl?[cl,micG]:[micG,cl];
-  const before=behind?$('part-0b'):null, after=behind?null:$('part-'+LID);
-  const ok=behind?(second.nextSibling===before&&first.nextSibling===second):(after.nextSibling===first&&first.nextSibling===second);
-  if(!ok){ if(behind){ camG.insertBefore(first,before); camG.insertBefore(second,before); } else { after.after(first); first.after(second); } }
+  const cl=$('cableLayer'), micG=$('part-'+MIC);
+  if(hz>.5 && cl.nextSibling!==micG) svg.querySelector('#cam').insertBefore(cl,micG);
+  else if(hz<=.5 && micG.nextSibling!==cl) micG.after(cl);
   // cable: always external, from the mic to the USB-A port on the front
-  const hzc=dragging?1:hz, downc=dragging?1:down;
-  const ux0=UA.cx-mc[0], uy0=112-mc[1], ul=Math.hypot(ux0,uy0)||1, ux=ux0/ul, uy=uy0/ul;
-  const ao=[lerp(0,ux*MIC_R,hzc),lerp(27.5,uy*MIC_R,hzc),lerp(6,4,hzc)];   // front rim when stowed -> rim facing the port on the table
+  const ao=[0,27.5,6].map((v,k)=>lerp(v,TABLE_EXIT[k],hz));   // front rim when stowed -> rim facing the port on the table
   const A=[mc[0]+ao[0],mc[1]+ao[1],mc[2]+ao[2]];
   uPos=reduce?(uaIn?1:0):clamp(uPos+(uaIn?1:-1)*dt/1.1);
   const ua=sstep(0,.7,uPos), uins=sstep(.7,1,uPos);
@@ -632,8 +555,8 @@ function frame(now){
     svg.querySelector('.uaBright').setAttribute('opacity',f(1-seated)); }
   const B=[UA.cx,uTip+UA.len,uZb+3.2];
   const sag=Math.max(0,A[2]-B[2]);
-  const C1=[lerp(A[0],A[0]+ux*14,hzc),lerp(A[1]+24,A[1]+uy*14,hzc),lerp(A[2]+3,Math.max(.6,A[2]-2),downc)];
-  const C2=[B[0],lerp(B[1]+30,B[1]+18,hzc),lerp(B[2]+10+sag*.28,1.5,downc)];
+  const C1=[lerp(A[0],A[0]-5,hz),lerp(A[1]+24,A[1]-10,hz),lerp(A[2]+3,.6,down)];
+  const C2=[B[0],lerp(B[1]+30,B[1]+18,hz),lerp(B[2]+10+sag*.28,1.5,down)];
   let d='';
   for(let k=0;k<=36;k++){const q=bez(A,C1,C2,B,k/36),p=P(q[0],q[1],q[2]);d+=(k?'L':'M')+f(p[0])+' '+f(p[1]);}
   ['cableA','cableB','cableHit'].forEach(id=>$(id).setAttribute('d',d));
@@ -670,11 +593,9 @@ function frame(now){
   const ext=Math.max(...parts.map((p,i)=>p.off*pe[i]));
   const w=clamp(ext/80);
   // with the mic on the table, pan left and zoom out a little so both fit
-  const tb=dragging?1:sstep(.3,1,mPos), kk=Math.min(k,lerp(1.7,1.5,tb));
+  const tb=sstep(.3,1,mPos), kk=Math.min(k,lerp(1.7,1.5,tb));
   const tx=500-kk*lerp(385,300,tb), ty=450-kk*(topY+botY)/2;
-  if(!cam.init||reduce){ cam={tx,ty,k:kk,init:true}; }
-  else if(!dragging){ const s=Math.min(1,dt*5); cam.tx+=(tx-cam.tx)*s; cam.ty+=(ty-cam.ty)*s; cam.k+=(kk-cam.k)*s; }   // hold still while dragging
-  $('cam').setAttribute('transform',`translate(${f(cam.tx)} ${f(cam.ty)}) scale(${f4(cam.k)})`);
+  $('cam').setAttribute('transform',`translate(${f(tx)} ${f(ty)}) scale(${f4(kk)})`);
   fanSpeed+=((powered?1:0)-fanSpeed)*Math.min(1,dt*(powered?1.5:.6));
   if(!reduce){ fanAng=(fanAng+fanSpeed*dt*900)%360; $('fanBlades').setAttribute('transform',`rotate(${f(fanAng)})`); }
   const listening=powered&&pe.every(v=>v<.03);
