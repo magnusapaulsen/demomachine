@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>T4000 Transcription Box</title>
+<title>Transcription Box</title>
 <style>
   :root{
     --bg:#080a0e; --fg:#e9ecf1; --mut:#8a93a4; --acc:#76b900; --acc2:#a6f01c;
@@ -55,12 +55,48 @@
   #info button{position:absolute;top:8px;right:8px;width:26px;height:26px;border:0;border-radius:8px;background:transparent;color:var(--mut);font:18px/1 inherit;cursor:pointer}
   #info button:hover{background:var(--line);color:var(--fg)}
 
+  /* configurator: small card in the corner */
+  #cfg{position:fixed;z-index:1;left:12px;top:12px;width:268px;max-height:calc(100dvh - 24px);overflow:auto;padding:10px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:12.5px}
+  #cfg fieldset{border:0;margin:0 0 8px;padding:0;min-width:0}
+  #cfg legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .seg input{position:absolute;opacity:0;pointer-events:none}
+  .seg span{display:block;text-align:center;padding:5px 4px;border-radius:8px;border:1px solid var(--line);color:var(--mut);cursor:pointer;white-space:nowrap}
+  .seg input:checked+span{border-color:var(--acc);color:var(--fg);background:rgba(118,185,0,.16)}
+  .seg input:focus-visible+span{outline:2px solid var(--acc2)}
+  .chk{display:flex;align-items:center;gap:7px;padding:2px 0;cursor:pointer}
+  .chk input,#china{accent-color:var(--acc);margin:0}
+  #total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--line);padding-top:8px}
+  #total b{font-size:19px;font-variant-numeric:tabular-nums}
+  #exVat,#cfg small{color:var(--mut);font-size:11px}
+  #exVat{text-align:right}
+  #cfg summary{cursor:pointer;color:var(--mut);margin-top:4px}
+  #cfg table{width:100%;border-collapse:collapse;margin:6px 0}
+  #cfg td{padding:2px 0;vertical-align:top}
+  #cfg td+td{text-align:right;white-space:nowrap;padding-left:8px;font-variant-numeric:tabular-nums}
+  @media (max-width:700px){ #cfg{left:8px;right:8px;top:8px;width:auto;max-height:60dvh} .seg{grid-template-columns:repeat(4,1fr);font-size:11px} #mics{display:flex;gap:16px} }
+
   @media (prefers-reduced-motion:reduce){ .listening .led,.listening .mled{animation:none} }
 </style>
 </head>
 <body>
   <div class="stage">
-    <svg id="scene" viewBox="0 0 1000 920" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Isometric view of a transcription box built on a Jetson T4000 and a custom board, with a USB conference microphone on top. Press Space to explode it."></svg>
+    <svg id="scene" viewBox="0 0 1000 920" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Isometric view of a transcription box built on a Jetson module and a custom board. Press Space to explode it."></svg>
+  </div>
+  <div id="cfg" aria-label="Configuration">
+    <fieldset><legend>Module</legend><div class="seg" id="mods"></div></fieldset>
+    <fieldset id="mics"><legend>Microphones (at least one)</legend>
+      <label class="chk"><input type="checkbox" id="useConf" checked> Conference mic</label>
+      <label class="chk"><input type="checkbox" id="useLav" checked> Lav mic</label>
+    </fieldset>
+    <div id="total"><span>Per unit</span><b id="sum" aria-live="polite"></b></div>
+    <div id="exVat"></div>
+    <small id="dims"></small>
+    <details><summary>Parts and prices</summary>
+      <label class="chk"><input type="checkbox" id="china"> Buy from China where cheaper</label>
+      <table id="rows"></table>
+      <small>Estimates, December 2026, incl. 25% mva. Parts only: no assembly time, development, testing or certification. T3000 and T2000 have no official price.</small>
+    </details>
   </div>
   <div id="info" role="dialog" aria-labelledby="infoName" hidden>
     <h2 id="infoName"></h2><p id="infoText"></p>
@@ -76,10 +112,11 @@ const pts=a=>a.map(p=>f(p[0])+','+f(p[1])).join(' ');
 const poly=(a3,fill,extra='')=>`<polygon points="${pts(a3.map(p=>P(...p)))}" fill="${fill}" ${extra}/>`;
 const ANG=Math.atan2(CY,CX)*180/Math.PI;
 
-const W=134, D=129, BH=26, TH=68;           // case footprint (~125 x 120 x 63 mm), tray height, lid top
+const BH=26;                                // tray height
+let W=134, D=129, TH=68;                    // case footprint and lid top, set per module by setLayout()
 const BOARD_Z0=12, BOARD_Z1=14.5;
 const RR=29.4, RDEP=5;                        // lid recess radius / depth
-const RCX=67, RCY=64.5;                       // centre of the recess and the fan
+let RCX=67, RCY=64.5;                         // centre of the recess and the fan
 // ports on the left-hand face: centre x, width, height
 const PORTS=[
   {key:'pPower', x:22, w:8.6, h:3.8, label:'POWER'},
@@ -90,7 +127,8 @@ const PORTS=[
 const PZ=15.2;                                // bottom of the port shells
 // status lights and buttons on the right-hand face (y positions)
 const LEDS=[['Power',89],['Listening',77],['Mic',65],['Laptop',53],['Fault',41]];
-const PWR_Y=106, PIN_Y=[27,14];
+let PWR_Y=106, PIN_Y=[27,14];
+let KY=1;                                     // depth relative to the largest case
 /* box with three visible faces (left = +y face, right = +x face, top) */
 function box(x0,y0,z0,x1,y1,z1,c,o={}){
   const st=o.stroke===false?'':`stroke="${o.stroke||'rgba(255,255,255,.10)'}" stroke-width=".6" stroke-linejoin="round"`;
@@ -108,6 +146,17 @@ const line3=(a,stroke,w)=>`<polyline points="${pts(a.map(p=>P(...p)))}" fill="no
 const planeG=(cx,cy,z,inner,attr='')=>{const [ex,ey]=P(cx,cy,z);return `<g transform="matrix(${f4(CX)} ${f4(CY)} ${f4(-CX)} ${f4(CY)} ${f(ex)} ${f(ey)})" ${attr}>${inner}</g>`};
 const circPts=(cx,cy,z,r,a0,a1,n)=>{const a=[];for(let i=0;i<=n;i++){const t=a0+(a1-a0)*i/n;a.push([cx+r*Math.cos(t),cy+r*Math.sin(t),z]);}return a;};
 
+/* ---------- configurations ---------- */
+// price: estimated NOK incl. mva for one unit. box: module footprint x0,y0,x1,y1
+const MODS={
+  t4000:{name:'T4000',     full:'Nvidia Jetson T4000',            mem:64, box:[8,6,102,106], size:[134,129,68], ports:[22,47,76,107], fins:44, fanH:12, fan:27, charger:140, price:40500, board:3500, sink:700, blower:250, shell:350, psu:900, pins:699, est:false},
+  t3000:{name:'T3000',     full:'Nvidia Jetson T3000',            mem:32, box:[8,6,102,60],  size:[134,84,65],  ports:[22,47,76,107], fins:42, fanH:11, fan:27, charger:100, price:26900, board:3200, sink:500, blower:220, shell:280, psu:650, pins:0,   est:true},
+  t2000:{name:'T2000',     full:'Nvidia Jetson T2000',            mem:16, box:[8,6,102,60],  size:[134,84,61],  ports:[22,47,76,107], fins:39, fanH:10, fan:24, charger:65,  price:16200, board:3000, sink:350, blower:180, shell:260, psu:450, pins:0,   est:true},
+  nano: {name:'Orin Nano Super', full:'Nvidia Jetson Orin Nano Super', mem:8, box:[8,6,83,54],   size:[112,80,57],  ports:[17,37,62,90],  fins:38, fanH:8,  fan:21, charger:45, price:5700, board:1500, sink:200, blower:120, shell:220, psu:350, pins:260, est:false}
+};
+const cfg={mod:'t4000',conf:true,lav:true,china:false};
+const mod=()=>MODS[cfg.mod];
+
 /* ---------- parts ---------- */
 const caseC={t:'#1a1c21',l:'#121418',r:'#0b0c0f'};
 const metal={t:'#c9ced6',l:'#9aa0aa',r:'#767c86'};
@@ -119,7 +168,7 @@ const info=(key,inner)=>`<g data-info="${key}">${inner}</g>`;
 const pad=(x0,y0,x1,y1,z)=>topR(x0,y0,x1,y1,z,'transparent');     // bigger click target for small parts
 const faceG=(y,inner,attr='')=>{const [x,yy]=P(0,y,0);return `<g transform="matrix(${f4(CX)} ${f4(CY)} 0 ${f4(CZ)} ${f(x)} ${f(yy)})" ${attr}>${inner}</g>`};   // flat on a left-hand face
 const sideG=(x,y,z,inner,attr='')=>{const [a,b]=P(x,y,z);return `<g transform="matrix(${f4(CX)} ${f4(-CY)} 0 ${f4(CZ)} ${f(a)} ${f(b)})" ${attr}>${inner}</g>`};     // flat on a right-hand face
-const STAND=[[10,10],[124,10],[10,115],[124,115]];
+let STAND=[];
 
 function baseBack(){
   let s=box(0,0,0,W,D,4,{t:'#0d0e11',l:caseC.l,r:caseC.r},{print:1});
@@ -156,14 +205,14 @@ function baseFront(){
     'id="pwrBtn" class="pwrbtn" role="button" tabindex="0" aria-label="Power" data-info="btnPower"');
   // status lights
   LEDS.forEach(([n,y])=>{
-    s+=info('led'+n,sideG(W,y,15,`<rect x="-4" y="-5" width="8" height="12" fill="transparent"/><circle r="2" fill="#050607" stroke="rgba(255,255,255,.18)" stroke-width=".4"/>
+    s+=info('led'+n,sideG(W,y,15,`<rect x="${f(-4*KY)}" y="-5" width="${f(8*KY)}" height="12" fill="transparent"/><circle r="2" fill="#050607" stroke="rgba(255,255,255,.18)" stroke-width=".4"/>
       <circle class="st st${n}" r="1.4" fill="${n==='Fault'?'#ff5a3c':'#a6f01c'}" filter="url(#glow)"/>
-      <text y="6" font-size="1.8" font-weight="700" text-anchor="middle" fill="rgba(255,255,255,.55)">${n.toUpperCase()}</text>`));
+      <text y="6" font-size="${f(1.8*Math.max(.62,KY))}" font-weight="700" text-anchor="middle" fill="rgba(255,255,255,.55)">${n.toUpperCase()}</text>`));
   });
   // recovery + reset pinholes
   PIN_Y.forEach((y,i)=>{
-    s+=info(i?'btnReset':'btnRecovery',sideG(W,y,15,`<rect x="-5.5" y="-5" width="11" height="12" fill="transparent"/><circle r="1.1" fill="#020203" stroke="rgba(255,255,255,.3)" stroke-width=".4"/>
-      <text y="6" font-size="1.8" font-weight="700" text-anchor="middle" fill="rgba(255,255,255,.55)">${i?'RESET':'RECOV'}</text>`));
+    s+=info(i?'btnReset':'btnRecovery',sideG(W,y,15,`<rect x="${f(-5.5*KY)}" y="-5" width="${f(11*KY)}" height="12" fill="transparent"/><circle r="1.1" fill="#020203" stroke="rgba(255,255,255,.3)" stroke-width=".4"/>
+      <text y="6" font-size="${f(1.8*Math.max(.62,KY))}" font-weight="700" text-anchor="middle" fill="rgba(255,255,255,.55)">${i?'RESET':'RECOV'}</text>`));
   });
   s+=line3([[0,D,BH],[W,D,BH],[W,0,BH]],'rgba(255,255,255,.16)',.7);
   return info('base',s);
@@ -171,68 +220,83 @@ function baseFront(){
 
 /* M.2 SSD, mounted under the board */
 function ssd(){
-  let s=box(34,48,7,114,70,8.2,{t:'#143c25',l:'#0f2e1c',r:'#0a2115'},edge);
-  s+=box(40,51,8.2,62,67,10,chip,edge)+box(68,51,8.2,84,67,10,chip,edge)+box(88,53,8.2,102,65,10,chip,edge);
-  s+=topR(110,49,114,69,8.25,'#d4b25a')+pad(34,48,114,70,10);
+  const x=(W-80)/2, y=Math.round(D*.37);
+  let s=box(x,y,7,x+80,y+22,8.2,{t:'#143c25',l:'#0f2e1c',r:'#0a2115'},edge);
+  s+=box(x+6,y+3,8.2,x+28,y+19,10,chip,edge)+box(x+34,y+3,8.2,x+50,y+19,10,chip,edge)+box(x+54,y+5,8.2,x+68,y+17,10,chip,edge);
+  s+=topR(x+76,y+1,x+80,y+21,8.25,'#d4b25a')+pad(x,y,x+80,y+22,10);
   return info('ssd',s);
 }
 
 function board(){
   const z=BOARD_Z1;
-  let s=box(6,6,BOARD_Z0,128,123,z,{t:'url(#gPcb)',l:'#0f2e1c',r:'#0a2115'},edge);
+  const dx=W-134, Y=v=>v*(D-29)/100;                    // right-hand strip: follows the width, squeezes with the depth
+  const bx=(x0,y0,x1,y1,h,c,e)=>box(x0+dx,Y(y0),z,x1+dx,Y(y1),z+h,c,e);
+  const pd_=(x0,y0,x1,y1,h)=>pad(x0+dx,Y(y0),x1+dx,Y(y1),z+h);
+  const near=v=>D-129+v;                                // parts that sit next to the ports
+  const [px,plap,pc,pa]=PORTS.map(p=>p.x);
+  let s=box(6,6,BOARD_Z0,W-6,D-6,z,{t:'url(#gPcb)',l:'#0f2e1c',r:'#0a2115'},edge);
   s+=planeG(0,0,z,STAND.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="2.3" fill="#07080a" stroke="#caa24a" stroke-width=".7"/>`).join('')
-    +`<text x="16" y="103" font-size="3.4" font-weight="700" letter-spacing=".5" fill="rgba(255,255,255,.55)">WARPDANCER CARRIER</text>`);
-  // 699-pin socket for the module
-  s+=info('socket',box(18,22,z,92,44,z+2.2,black,edge)
-    +planeG(0,0,z+2.2,Array.from({length:6},(_,r)=>Array.from({length:34},(_,c)=>`<rect x="${20+c*2.08}" y="${24.5+r*3.2}" width=".9" height="1.1" fill="#caa24a"/>`).join('')).join('')));
+    +`<text x="16" y="${D-22}" font-size="3.4" font-weight="700" letter-spacing=".5" fill="rgba(255,255,255,.55)">WARPDANCER CARRIER</text>`);
+  // module socket: 260-pin edge connector for Orin Nano, board-to-board for Thor
+  const [mx0,,mx1]=mod().box, nano=mod().pins===260;
+  const sx0=mx0+10, sx1=mx1-10, sy0=nano?10:12, rows=nano?2:6, cols=Math.floor((sx1-sx0-4)/2.08);
+  s+=info('socket',box(sx0,sy0,z,sx1,sy0+(nano?7:22),z+2.2,black,edge)
+    +planeG(0,0,z+2.2,Array.from({length:rows},(_,r)=>Array.from({length:cols},(_,c)=>`<rect x="${f(sx0+2+c*2.08)}" y="${f(sy0+2.5+r*3.2)}" width=".9" height="1.1" fill="#caa24a"/>`).join('')).join('')));
   // electronics strip down the right-hand side, back to front
-  s+=info('debug',box(106,8,z,120,13,z+3,black,edge)+planeG(0,0,z+3,Array.from({length:6},(_,i)=>`<rect x="${107.2+i*2.1}" y="9.8" width="1" height="1.4" fill="#caa24a"/>`).join(''))+pad(104,6,122,16,z+3));
-  s+=info('eeprom',box(108,19,z,115,25,z+1.6,chip,edge)+pad(104,16,120,28,z+1.6));
-  s+=info('battery',planeG(111,36,z+3,`<circle r="7" fill="#c9ced6" stroke="#767c86" stroke-width="1"/><circle r="4.6" fill="none" stroke="#9aa0aa" stroke-width=".6"/><text y="1.4" font-size="4" text-anchor="middle" fill="#555b64">+</text>`));
-  s+=info('sequence',box(106,47,z,117,57,z+2,chip,edge)+pad(103,45,119,59,z+2));
-  let reg=''; [[105,61],[105,74]].forEach(([x,y])=>{ reg+=box(x,y,z,x+11,y+10,z+6,{t:'#565b64',l:'#393d45',r:'#282b31'},edge); });
-  reg+=box(105,86,z,109,90,z+4,metal)+box(112,86,z,116,90,z+4,metal);
-  s+=info('regulators',reg+pad(103,60,119,92,z+6));
-  s+=info('pd',box(12,108,z,22,116,z+2,chip,edge)+topR(13.5,109.5,15,111,z+2.05,'#8a93a4')+pad(10,106,26,119,z+2));
-  s+=info('micSwitch',box(87,109,z,93,115,z+1.8,chip,edge)+box(94,109,z,100,115,z+1.8,chip,edge)+pad(85,106,102,119,z+1.8));
-  s+=info('esd',PORTS.map(p=>box(p.x+(p.w>10?-3:1),111,z,p.x+(p.w>10?3:6),114,z+1.2,{t:'#7a6a3a',l:'#554a29',r:'#3d351e'})).join('')+pad(28,108,40,118,z+1.2)+box(31,111,z,37,114,z+1.2,{t:'#7a6a3a',l:'#554a29',r:'#3d351e'}));
+  s+=info('debug',bx(106,8,120,13,3,black,edge)+planeG(dx,0,z+3,Array.from({length:6},(_,i)=>`<rect x="${107.2+i*2.1}" y="${f(Y(9.8))}" width="1" height="1.2" fill="#caa24a"/>`).join(''))+pd_(104,6,122,16,3));
+  s+=info('eeprom',bx(108,19,115,25,1.6,chip,edge)+pd_(104,16,120,28,1.6));
+  s+=info('battery',planeG(111+dx,Y(37),z+3,`<g transform="scale(${f4(Math.max(.7,KY))})"><circle r="7" fill="#c9ced6" stroke="#767c86" stroke-width="1"/><circle r="4.6" fill="none" stroke="#9aa0aa" stroke-width=".6"/><text y="1.4" font-size="4" text-anchor="middle" fill="#555b64">+</text></g>`));
+  s+=info('sequence',bx(106,47,117,57,2,chip,edge)+pd_(103,45,119,59,2));
+  let reg=''; [[105,61],[105,74]].forEach(([x,y])=>{ reg+=bx(x,y,x+11,y+10,6,{t:'#565b64',l:'#393d45',r:'#282b31'},edge); });
+  reg+=bx(105,86,109,90,4,metal)+bx(112,86,116,90,4,metal);
+  s+=info('regulators',reg+pd_(103,60,119,92,6));
+  s+=info('pd',box(px-10,near(108),z,px,near(116),z+2,chip,edge)+topR(px-8.5,near(109.5),px-7,near(111),z+2.05,'#8a93a4')+pad(px-12,near(106),px+4,near(119),z+2));
+  const ms=(pc+pa)/2-4.5;
+  s+=info('micSwitch',box(ms-6,near(109),z,ms,near(115),z+1.8,chip,edge)+box(ms+1,near(109),z,ms+7,near(115),z+1.8,chip,edge)+pad(ms-8,near(106),ms+9,near(119),z+1.8));
+  const tvs={t:'#7a6a3a',l:'#554a29',r:'#3d351e'};
+  s+=info('esd',PORTS.map(p=>box(p.x+(p.w>10?-3:1),near(111),z,p.x+(p.w>10?3:6),near(114),z+1.2,tvs)).join('')+pad(px+6,near(108),px+18,near(118),z+1.2));
   // lights and buttons along the right-hand edge
-  PIN_Y.slice().reverse().forEach(y=>{ const i=PIN_Y.indexOf(y); s+=info(i?'btnReset':'btnRecovery',box(121,y-3,z,128,y+3,z+3,metal)+pad(119,y-5,129,y+5,z+3)); });
+  const h=3*Math.max(.7,KY);
+  PIN_Y.slice().reverse().forEach(y=>{ const i=PIN_Y.indexOf(y); s+=info(i?'btnReset':'btnRecovery',box(W-13,y-h,z,W-6,y+h,z+3,metal)+pad(W-15,y-h-1,W-5,y+h+1,z+3)); });
   LEDS.slice().reverse().forEach(([n,y])=>{
-    s+=info('led'+n,box(123,y-2,z,128,y+2,z+1.2,black)+topR(124,y-1.2,127,y+1.2,z+1.25,n==='Fault'?'#ff5a3c':'#a6f01c',`class="st st${n}"`)+pad(120,y-4,129,y+4,z+1.2));
+    s+=info('led'+n,box(W-11,y-2*KY,z,W-6,y+2*KY,z+1.2,black)+topR(W-10,y-1.2*KY,W-7,y+1.2*KY,z+1.25,n==='Fault'?'#ff5a3c':'#a6f01c',`class="st st${n}"`)+pad(W-14,y-4*KY,W-5,y+4*KY,z+1.2));
   });
-  s+=info('btnPower',box(119,PWR_Y-5,z,128,PWR_Y+5,z+4,metal)+box(125,PWR_Y-2,z+4,128,PWR_Y+2,z+5,black));
-  PORTS.forEach(p=>{ s+=info(p.key,box(p.x-p.w/2,112,z,p.x+p.w/2,123,PZ+p.h,metal,{stroke:'rgba(0,0,0,.35)'})+portFace(p,123)); });
+  s+=info('btnPower',box(W-15,PWR_Y-5,z,W-6,PWR_Y+5,z+4,metal)+box(W-9,PWR_Y-2,z+4,W-6,PWR_Y+2,z+5,black));
+  PORTS.forEach(p=>{ s+=info(p.key,box(p.x-p.w/2,D-17,z,p.x+p.w/2,D-6,PZ+p.h,metal,{stroke:'rgba(0,0,0,.35)'})+portFace(p,D-6)); });
   return info('board',s);
 }
 
 function moduleT(){
-  let s=box(8,6,17,102,106,19,{t:'#143c25',l:'#0f2e1c',r:'#0a2115'},edge);
-  s+=box(10,8,19,100,104,31,{t:'#b4bac3',l:'#7d838d',r:'#5d626b'},{stroke:'rgba(0,0,0,.35)'});    // thermal transfer plate
-  s+=planeG(0,0,31,`<rect x="26" y="26" width="58" height="60" rx="4" fill="#a4aab3" stroke="rgba(255,255,255,.5)" stroke-width=".6"/>
-    <path d="M32 34H70Q78 34 78 42V80" fill="none" stroke="#b87a4a" stroke-width="5" stroke-linecap="round"/>
-    <text x="16" y="99" font-size="4.6" font-weight="700" letter-spacing=".6" fill="#25282d">NVIDIA JETSON T4000</text>`);
+  const [x0,y0,x1,y1]=mod().box, w=x1-x0, d=y1-y0;
+  let s=box(x0,y0,17,x1,y1,19,{t:'#143c25',l:'#0f2e1c',r:'#0a2115'},edge);
+  s+=box(x0+2,y0+2,19,x1-2,y1-2,31,{t:'#b4bac3',l:'#7d838d',r:'#5d626b'},{stroke:'rgba(0,0,0,.35)'});    // thermal transfer plate
+  const label=mod().full.toUpperCase().replace(' SUPER','');
+  s+=planeG(0,0,31,`<rect x="${x0+w*.2}" y="${y0+d*.2}" width="${w*.6}" height="${d*.55}" rx="4" fill="#a4aab3" stroke="rgba(255,255,255,.5)" stroke-width=".6"/>
+    <text x="${x0+6}" y="${y1-6}" font-size="4.6" font-weight="700" letter-spacing=".3" textLength="${w-14}" lengthAdjust="spacingAndGlyphs" fill="#25282d">${label}</text>`);
   return info('module',s);
 }
 
 function heatsink(){
-  let s=box(12,10,31,98,102,35,{t:'#2b2f37',l:'#1a1d22',r:'#101216'},edge);
-  for(let x=13;x<96;x+=5.4) s+=box(x,10,35,x+2.4,102,44,{t:'#4a505a',l:'#262a31',r:'#171a1f'},{stroke:'rgba(255,255,255,.12)'});
+  const [x0,y0,x1,y1]=mod().box;
+  const top=mod().fins;
+  let s=box(x0+4,y0+4,31,x1-4,y1-4,35,{t:'#2b2f37',l:'#1a1d22',r:'#101216'},edge);
+  for(let x=x0+5;x<x1-6;x+=5.4) s+=box(x,y0+4,35,x+2.4,y1-4,top,{t:'#4a505a',l:'#262a31',r:'#171a1f'},{stroke:'rgba(255,255,255,.12)'});
   return info('heatsink',s);
 }
 
 function fan(){
-  let s=box(31,29,44,103,101,56,{t:'#16181c',l:'#0e0f12',r:'#08090a'},edge);
-  for(let y=36;y<96;y+=4) s+=faceR(y,y+2,46,54,103,'#030304');
+  const k=mod().fan/27, h=36*k, cy=RCY+.5, z0=mod().fins, z1=z0+mod().fanH;
+  let s=box(RCX-h,cy-h,z0,RCX+h,cy+h,z1,{t:'#16181c',l:'#0e0f12',r:'#08090a'},edge);
+  for(let y=cy-h+7;y<cy+h-5;y+=4) s+=faceR(y,y+2,z0+2,z1-2,RCX+h,'#030304');
   const blades=Array.from({length:13},(_,i)=>`<path d="M9 0 C 14 -1, 20 1, 25 7 L 22 9 C 18 5, 14 3, 9 2Z" fill="#383d47" transform="rotate(${f(i*360/13)})"/>`).join('');
-  s+=planeG(RCX,RCY,56,`<circle r="27" fill="#050607" stroke="rgba(255,255,255,.14)" stroke-width=".6"/><g id="fanBlades">${blades}</g><circle r="10" fill="#1c1f25" stroke="#76b900" stroke-width=".8"/>`);
+  s+=planeG(RCX,RCY,z1,`<g transform="scale(${f4(k)})"><circle r="27" fill="#050607" stroke="rgba(255,255,255,.14)" stroke-width=".6"/><g id="fanBlades">${blades}</g><circle r="10" fill="#1c1f25" stroke="#76b900" stroke-width=".8"/></g>`);
   return info('fan',s);
 }
 
 /* dust mesh behind the side vents */
 const meshPattern=(pts)=>poly(pts,'url(#mesh)','stroke="#8a93a4" stroke-width="1.2" stroke-linejoin="round"');
-const filterL=()=>info('filter',meshPattern([[20,123,53],[120,123,53],[120,123,31],[20,123,31]]));
-const filterR=()=>info('filter',meshPattern([[128,16,53],[128,114,53],[128,114,31],[128,16,31]]));
+const filterL=()=>info('filter',meshPattern([[20,D-6,TH-15],[W-14,D-6,TH-15],[W-14,D-6,31],[20,D-6,31]]));
+const filterR=()=>info('filter',meshPattern([[W-6,16,TH-15],[W-6,D-15,TH-15],[W-6,D-15,31],[W-6,16,31]]));
 
 /* vent slots in the floor of the mic recess, right above the fan */
 function recessVents(){
@@ -253,14 +317,15 @@ function lid(){
   s+=line3([[b,D-b,TH],[W-b,D-b,TH],[W-b,b,TH]],'rgba(255,255,255,.32)',.8);
   s+=line3([[0,D,zb],[W,D,zb],[W,0,zb]],'rgba(255,255,255,.14)',.6);
   const a0=3*Math.PI/4,a1=7*Math.PI/4;
-  s+=info('recess',`<g clip-path="url(#openClip)">`
+  if(!cfg.conf) s+=info('topVents',planeG(RCX,RCY,TH,`<circle r="${RR}" fill="transparent"/>${recessVents()}`));
+  else s+=info('recess',`<g clip-path="url(#openClip)">`
     +planeG(RCX,RCY,TH-RDEP,`<circle r="${RR+1}" fill="#16181c"/>${recessVents()}`)
     +poly(circPts(RCX,RCY,TH,RR,a0,a1,30).concat(circPts(RCX,RCY,TH-RDEP,RR,a0,a1,30).reverse()),'#101216')
     +`</g>`+poly(circPts(RCX,RCY,TH,RR,0,2*Math.PI,48),'none','stroke="rgba(255,255,255,.2)" stroke-width=".8"'));
   // side vents: these carry the cooling on their own, even with the mic stored
-  let v=faceL(18,122,31,53,D,'transparent')+faceR(14,116,31,53,W,'transparent');
-  for(let x=20;x<=119;x+=3.4) v+=faceL(x,x+1.4,32,52,D,'#030304');
-  for(let y=16;y<=113;y+=3.4) v+=faceR(y,y+1.4,32,52,W,'#030304');
+  let v=faceL(18,W-12,31,TH-15,D,'transparent')+faceR(14,D-13,31,TH-15,W,'transparent');
+  for(let x=20;x<=W-15;x+=3.4) v+=faceL(x,x+1.4,32,TH-16,D,'#030304');
+  for(let y=16;y<=D-16;y+=3.4) v+=faceR(y,y+1.4,32,TH-16,W,'#030304');
   s+=info('vents',v);
   s+=faceG(D,`<text x="12" y="${-(TH-11)}" font-size="4" letter-spacing="1.3" fill="rgba(255,255,255,.5)" font-weight="600">WARPDANCER</text>`);
   s+=info('seam',`<g class="led" filter="url(#glow)">${faceL(3,W-3,BH+.7,BH+2.1,D,'#a6f01c')}${faceR(3,D-3,BH+.7,BH+2.1,W,'#8fd10f')}</g>`
@@ -301,7 +366,7 @@ const poly3=(a3,fill,extra='')=>poly(a3,fill,extra);
 const TABLE=[135,215];                // where the conference mic sits on the table
 const TABLE_EXIT=[-12,-24.2,4];       // cable leaves the puck on the side facing the box
 // USB-C cables: drawn plugged in, moved as a whole to lie on the table when unplugged
-const UC={tip:D-6.5, zb:PZ-1.1, len:18};
+const UC={tip:0, zb:PZ-1.1, len:18};
 const CABLES=[
   {id:'cPower', x:22, rest:{x:8, tip:170}, c1:[-30,215,0], c2:[-130,250,0], far:[-330,300,0], name:'Power cable'},
   {id:'cLaptop',x:47, rest:{x:48,tip:172}, c1:[46,225,0],  c2:[20,320,0],   far:[-60,520,0],  name:'Laptop cable'}
@@ -315,8 +380,8 @@ function cPlug(cx){
   return s;
 }
 /* conference mic USB-A plug */
-const UA={cx:107, tip:D-12, zb:PZ+.1, len:24};
-const UA_REST={tip:D+18};
+const UA={cx:0, tip:0, zb:PZ+.1, len:24};
+const UA_REST={tip:0};
 function plug(){
   const {cx,tip}=UA;
   return `<g class="bright">${box(cx-6,tip,16.3,cx+6,D,20.7,metal,{stroke:'rgba(0,0,0,.4)'})}</g>`
@@ -325,7 +390,7 @@ function plug(){
     +box(cx-7,D,15.3,cx+7,D+12,21.7,{t:'#202226',l:'#121316',r:'#0a0b0c'});
 }
 /* wearable mic: USB-C receiver that plugs into the box, plus its clip-on transmitter */
-const RX={x:76, rest:{x:84,tip:158}};
+const RX={x:0, rest:{x:0,tip:0}};
 function receiver(){
   const cx=RX.x, zb=PZ-2;
   return `<g class="bright">${box(cx-4.2,D-6.5,PZ+.6,cx+4.2,D,PZ+3.2,metal,{stroke:'rgba(0,0,0,.35)'})}</g>`
@@ -356,6 +421,7 @@ const INFO={
   recess:['Mic recess and top vents','Stores the mic. While stored, the mic keeps dust out of the vents below; lifting it out opens them for extra airflow.'],
   vents:['Side vents','Sized to cool the box on their own, including while the mic is stored. Still to be confirmed on a prototype.'],
   filter:['Mesh dust filter','A fine mesh behind each set of side vents that catches dust.'],
+  topVents:['Top vents','Slots in the lid right above the fan. Without a conference mic the lid needs no recess.'],
   seam:['LED seam','A light strip around the case that pulses while the box is listening.'],
   socket:['699-pin module connector','The socket the T4000 module plugs into.'],
   pPower:['USB-C power port','Takes power from a 140 W USB-C PD 3.1 charger.'],
@@ -384,16 +450,30 @@ const INFO={
   transmitter:['Clip-on transmitter','Worn by the physio. A second one could be worn by the patient.']
 };
 
+/* ---------- layout: everything that follows from the module choice ---------- */
+function setLayout(){
+  const m=mod(); [W,D,TH]=m.size; KY=D/129; RCX=W/2; RCY=D/2;
+  PORTS.forEach((p,i)=>p.x=m.ports[i]);
+  [89,77,65,53,41].forEach((y,i)=>LEDS[i][1]=y*KY);
+  PWR_Y=106*KY; PIN_Y=[27*KY,14*KY];
+  STAND=[[10,10],[W-10,10],[10,D-14],[W-10,D-14]];
+  UC.tip=D-6.5; UA.tip=D-12; UA.cx=PORTS[3].x; UA_REST.tip=D+18;
+  RX.x=PORTS[2].x; RX.rest={x:RX.x+8,tip:D+29};
+  CABLES.forEach((c,i)=>{ c.x=PORTS[i].x; c.rest={x:c.x+(i?1:-14),tip:D+(i?43:41)}; });
+}
+
 /* ---------- scene ---------- */
 const svg=document.getElementById('scene');
 const grp=(i,inner,attr='')=>`<g class="pg${i}" ${attr}>${inner}</g>`;
 
-const _arc=(z,a0,a1)=>circPts(RCX,RCY,z,RR,a0,a1,40).map(p=>P(...p));
-const _front=_arc(TH,-Math.PI/4,3*Math.PI/4), _ring=_arc(TH,0,2*Math.PI);
 const _d=a=>'M'+a.map(p=>f(p[0])+' '+f(p[1])).join('L');
-const CLIPS=`<clipPath id="micClip" clipPathUnits="userSpaceOnUse"><path clip-rule="evenodd" d="M-3000 -3000H4000V4000H-3000Z ${_d(_front)}L${f(_front[_front.length-1][0])} 3000L${f(_front[0][0])} 3000Z"/></clipPath>
-  <clipPath id="openClip"><path d="${_d(_ring)}Z"/></clipPath>`;
-const defs=`<defs>
+function clips(){
+  const arc=(a0,a1)=>circPts(RCX,RCY,TH,RR,a0,a1,40).map(p=>P(...p));
+  const front=arc(-Math.PI/4,3*Math.PI/4), ring=arc(0,2*Math.PI);
+  return `<clipPath id="micClip" clipPathUnits="userSpaceOnUse"><path clip-rule="evenodd" d="M-3000 -3000H4000V4000H-3000Z ${_d(front)}L${f(front[front.length-1][0])} 3000L${f(front[0][0])} 3000Z"/></clipPath>
+  <clipPath id="openClip"><path d="${_d(ring)}Z"/></clipPath>`;
+}
+const defs=()=>`<defs>
   <radialGradient id="bgGlow" cx="42%" cy="55%" r="70%"><stop offset="0" stop-color="#1b222c"/><stop offset=".6" stop-color="#0d1015"/><stop offset="1" stop-color="#07080b"/></radialGradient>
   <linearGradient id="gTopLid" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#30343c"/><stop offset=".55" stop-color="#1c1e23"/><stop offset="1" stop-color="#131518"/></linearGradient>
   <linearGradient id="gSideL" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1f25"/><stop offset="1" stop-color="#0c0d10"/></linearGradient>
@@ -405,7 +485,7 @@ const defs=`<defs>
   <linearGradient id="gPhone" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef0f3"/><stop offset="1" stop-color="#cdd0d5"/></linearGradient>
   <radialGradient id="wood" gradientUnits="userSpaceOnUse" cx="${f(P(120,65,0)[0])}" cy="${f(P(120,65,0)[1])}" r="520"><stop offset="0" stop-color="#7a5232"/><stop offset="1" stop-color="#3c281a"/></radialGradient>
   <mask id="gridMask" maskUnits="userSpaceOnUse" x="-4000" y="-4000" width="9000" height="9000"><rect x="-4000" y="-4000" width="9000" height="9000" fill="url(#gMaskG)"/></mask>
-  ${CLIPS}
+  ${clips()}
   <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   <filter id="blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10"/></filter>
   <pattern id="mesh" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="3" fill="#2a2f38"/><path d="M0 0H3M0 0V3" stroke="#8a93a4" stroke-width=".8"/></pattern>
@@ -458,16 +538,16 @@ function banana(){   // (name kept for the scene call) -> the phone
   return s+`</g>`;
 }
 
-const shadow=poly([[-10,-10,0],[W+10,-10,0],[W+10,D+10,0],[-10,D+10,0]],'rgba(0,0,0,.75)','filter="url(#blur)"');
+const shadow=()=>poly([[-10,-10,0],[W+10,-10,0],[W+10,D+10,0],[-10,D+10,0]],'rgba(0,0,0,.75)','filter="url(#blur)"');
 const plugger=(id,key,label,inner)=>`<g id="${id}" class="plugger" role="button" tabindex="0" aria-label="${label}" data-info="${key}">${inner}</g>`;
 const cableSvg=c=>plugger(c.id,c.id,c.name,`<path class="hit" fill="none" stroke="transparent" stroke-width="14" stroke-linecap="round"/>
   <path class="wire" fill="none" stroke="#0a0b0d" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
   <path class="shine" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="1" stroke-linecap="round" transform="translate(-.6,-.8)"/>
   <g class="head">${cPlug(c.x)}</g>`);
 
-svg.innerHTML=defs+
+const build=()=>{ svg.innerHTML=defs()+
  `<g id="cam">${desk()}`+
- shadow+phoneShadow()+
+ shadow()+phoneShadow()+
  `<path id="axis" fill="none" stroke="rgba(166,240,28,.45)" stroke-width="1" stroke-dasharray="3 6"/>`+
  grp(0,baseBack())+
  grp(1,ssd())+grp(BOARD,board())+grp(3,moduleT())+grp(4,heatsink())+grp(5,fan())+
@@ -479,10 +559,10 @@ svg.innerHTML=defs+
    <path id="cableB" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" transform="translate(-.6,-.8)"/></g>`+
  plugger('plug','mic','Conference mic cable',plug())+
  CABLES.map(cableSvg).join('')+
- info('transmitter',transmitter())+
+ `<g id="txG">${info('transmitter',transmitter())}</g>`+
  plugger('rx','receiver','Wearable mic receiver',receiver())+
  banana()+
- `</g>`;
+ `</g>`; };
 
 /* ---------- state ---------- */
 const pe=new Array(N).fill(0), vel=new Array(N).fill(0), tg=new Array(N).fill(0), timers=[];
@@ -492,7 +572,12 @@ if(location.hash==='#table'){ onTable=true; mPos=1; }
 if(location.hash==='#exploded'){ K=1; for(let i=1;i<N;i++) pe[i]=tg[i]=1; }
 const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const $=id=>document.getElementById(id);
-const groups=parts.map((_,i)=>[...svg.querySelectorAll(`.pg${i}`)].filter(g=>g.id!=='front'));
+let groups=[];
+function rebuild(){
+  setLayout(); parts[4].top=mod().fins; parts[5].top=mod().fins+mod().fanH; parts[LID].top=TH; parts[MIC].top=TH+7;
+  build();
+  groups=parts.map((_,i)=>[...svg.querySelectorAll(`.pg${i}`)].filter(g=>g.id!=='front'));
+}
 const exploded=()=>K<N;
 
 // plugs: in = wanted state, pos = animation (0 on the table, 1 plugged in)
@@ -569,11 +654,12 @@ svg.addEventListener('click',e=>{
 });
 addEventListener('keydown',e=>{
   if(e.key==='Escape') closeInfo();
+  else if(e.target.closest&&e.target.closest('#cfg')) return;
   else if((e.key==='Enter'||e.key===' ')&&e.target.closest&&e.target.closest('#scene [tabindex]')){
     const r=e.target.getBoundingClientRect(); activate(e.target,r.right,r.top+r.height/2); e.preventDefault();
   }
   else if(e.target.id==='infoClose') return;
-  else if(e.key==='m'||e.key==='M') onTable=!onTable;
+  else if((e.key==='m'||e.key==='M')&&cfg.conf) onTable=!onTable;
   else if(e.key==='p'||e.key==='P') setPower(!powered);
   else if(e.key===' '){ toggleExplode(); e.preventDefault(); }
 });
@@ -594,7 +680,7 @@ const seat=(el,pos)=>{ const v=clamp((pos-.93)/.07);
   el.querySelector('.shade').setAttribute('opacity',f(v)); el.querySelector('.dark').setAttribute('opacity',f(v)); el.querySelector('.bright').setAttribute('opacity',f(1-v)); };
 let last=performance.now();
 
-function frame(now){
+function frame(now,once){
   const dt=Math.min(.04,(now-last)/1000||.016); last=now;
   for(let i=1;i<N;i++){
     vel[i]+=((tg[i]-pe[i])*90-vel[i]*13)*dt; pe[i]+=vel[i]*dt;
@@ -664,21 +750,84 @@ function frame(now){
   $('axis').setAttribute('d',`M${f(ax[0])} ${f(ax[1])}V${f(ay[1])}`);
   $('axis').style.opacity=clamp(avg*3);
   // camera: zoom in on the closed box, pull back as the stack grows
-  const top=Math.max(...parts.map((p,i)=>p.off*pe[i]+p.top));
+  const top=Math.max(...parts.slice(0,cfg.conf?N:MIC).map((p,i)=>p.off*pe[i]+p.top));
   const topY=OY-top*CZ-(1-clamp(avg))*20, botY=OY+260;
   const k=clamp(860/(botY-topY),.6,1.5);
   const tb=sstep(.3,1,mPos), kk=Math.min(k,lerp(1.5,1.3,tb));
-  const tx=500-kk*lerp(350,330,tb), ty=460-kk*(topY+botY)/2;
+  const ox=(W-D-5)/2*CX, oy=(W+D-263)/2*CY;          // follow the centre of smaller cases
+  const tx=500-kk*(lerp(350,330,tb)+ox), ty=460-kk*((topY+botY)/2+oy*(1-tb));
   cam.setAttribute('transform',`translate(${f(tx)} ${f(ty)}) scale(${f4(kk)})`);
   fanSpeed+=((powered?1:0)-fanSpeed)*Math.min(1,dt*(powered?1.5:.6));
   if(!reduce){ fanAng=(fanAng+fanSpeed*dt*900)%360; $('fanBlades').setAttribute('transform',`rotate(${f(fanAng)})`); }
   const listening=powered&&!!activeMic()&&pe.every(v=>v<.03);
   svg.classList.toggle('listening',listening);
   svg.querySelectorAll('.stListening').forEach(e=>e.classList.toggle('on',listening));
-  requestAnimationFrame(frame);
+  if(once!==true) requestAnimationFrame(tick);
 }
-if(exploded()) applyK(1);
-refresh();
+const tick=t=>frame(t);
+/* ---------- configurator ---------- */
+const kr=n=>n.toLocaleString('nb-NO')+' kr';
+const m_mm=()=>mod().size.map((v,i)=>Math.round(v*(i<2?.932:.926)));
+function priceRows(){
+  const m=mod(), c=cfg.china;
+  // China prices are landed: goods + shipping, 25% import mva, handling; no customs duty assumed
+  const pick=(name,no,cn)=>c&&cn<no?[name+' (China)',cn]:[name,no];
+  const r=[
+    [m.full+' module'+(m.est?' (guess)':''),m.price],
+    ['Carrier board, assembled (JLCPCB)',m.board],
+    ['1 TB NVMe SSD',1700],
+    pick('Heatsink',m.sink,Math.round(m.sink*.6/10)*10),
+    pick('Blower fan',m.blower,80),
+    ['3D-printed case',m.shell],
+    pick('Mesh, screws, clock battery',150,90),
+    [m.charger+' W USB-C charger',m.psu],
+    pick('USB-C cables (2)',250,110)
+  ];
+  if(cfg.conf) r.push(pick('Conference mic',1300,400));
+  if(cfg.lav) r.push(pick('Lav mic set (2 senders)',1300,450));
+  return r;
+}
+function showPrice(){
+  const r=priceRows(), t=r.reduce((a,x)=>a+x[1],0);
+  $('sum').textContent=kr(t); $('exVat').textContent=kr(Math.round(t/1.25))+' ex. mva';
+  $('dims').textContent='Case about '+m_mm().join(' \u00d7 ')+' mm';
+  $('rows').innerHTML=r.map(([n,v])=>`<tr><td>${n}</td><td>${kr(v)}</td></tr>`).join('');
+}
+function describe(){
+  const m=mod(), thor=cfg.mod!=='nano';
+  INFO.module=[m.full+' module',`The computer that runs the transcription, with ${m.mem} GB of memory. The metal top plate carries heat up to the heatsink.`+(m.est?' Not shipping until early 2027; its size here is an approximation.':'')];
+  INFO.socket=m.pins?[m.pins+'-pin module connector','The socket the module plugs into.']:['Module connector','The socket the module plugs into. Nvidia has not published its pinout yet.'];
+  INFO.pPower=['USB-C power port',`Takes power from a ${m.charger} W USB-C PD charger.`];
+  INFO.pd=['USB-PD controller',`Asks the charger for ${m.charger>100?28:20} V so the box gets enough power.`];
+  INFO.board=['Custom carrier board',`Our own board for the ${m.name}, made by JLCPCB. `+(thor?'':'Simpler and cheaper than a Thor board. ')+'It carries only what the product needs.'];
+}
+function showMics(){
+  [groups[MIC][0],$('plug'),$('cableLayer')].forEach(e=>{ e.style.display=cfg.conf?'':'none'; });
+  $('rx').style.display=$('txG').style.display=cfg.lav?'':'none';
+}
+function redraw(){
+  closeInfo(); rebuild(); showMics(); applyK(K); refresh(); frame(performance.now(),true); showPrice();
+}
+function setModule(k){ cfg.mod=k; describe(); redraw(); }
+function setMics(conf,lav){
+  if(!conf&&!lav) return;
+  const hadConf=cfg.conf, hadLav=cfg.lav;
+  cfg.conf=conf; cfg.lav=lav;
+  if(!conf){ plugs.plug.in=false; plugs.plug.pos=0; onTable=false; mPos=0; }
+  else if(!hadConf){ plugs.plug.in=true; plugs.plug.pos=1; lastMic='plug'; }
+  if(!lav){ plugs.rx.in=false; plugs.rx.pos=0; if(conf) plugs.plug.in=true; }
+  else if(!conf&&(hadConf||!hadLav)){ plugs.rx.in=true; lastMic='rx'; }
+  $('useConf').checked=conf; $('useLav').checked=lav;
+  $('useConf').disabled=conf&&!lav; $('useLav').disabled=lav&&!conf;     // one mic must stay
+  redraw();
+}
+$('mods').innerHTML=Object.entries(MODS).map(([k,m])=>`<label><input type="radio" name="mod" value="${k}"${k===cfg.mod?' checked':''}><span>${m.name}</span></label>`).join('');
+$('mods').addEventListener('change',e=>setModule(e.target.value));
+['useConf','useLav'].forEach(id=>$(id).addEventListener('change',()=>setMics($('useConf').checked,$('useLav').checked)));
+$('china').addEventListener('change',e=>{ cfg.china=e.target.checked; showPrice(); });
+
+describe(); rebuild(); showMics(); if(exploded()) applyK(1);
+refresh(); showPrice();
 
 /* fit the scene to the screen: crop the empty sides on tall (phone) screens */
 function fit(){
@@ -686,7 +835,7 @@ function fit(){
   svg.setAttribute('viewBox',`${f(cx-w/2)} 0 ${f(w)} 920`);
 }
 addEventListener('resize',fit); fit();
-requestAnimationFrame(frame);
+requestAnimationFrame(tick);
 </script>
 </body>
 </html>
