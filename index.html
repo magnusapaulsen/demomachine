@@ -4,114 +4,60 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WarpDancer gadget demo</title>
-<meta name="claude:search" content="Interactive 3D product demo of a small black box with a round table microphone. You turn it around, press its power button, unplug its cables, press the mic to run a sample conversation with a transcript and summary, and press the lid to see the parts inside. A phone lies beside it for scale. Dark screen with green lights.">
+<meta name="claude:search" content="Interactive 3D product demo of a small black box with a round table microphone and a phone beside it for scale. You control it only by pressing the model: the power button, the cables, the mic, which runs a sample conversation with a transcript and summary, and the lid, which opens the box. Dark screen with green lights and no menus.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:wght@400..700&display=swap">
 <style>
-  :root{color-scheme:dark;--accent:#00FF88;--bg:#000;--text:#fff;--muted:rgba(255,255,255,.64);--border:rgba(255,255,255,.18);
-    --serif:Lora,Georgia,"Times New Roman",serif}
+  :root{color-scheme:dark;--accent:#00FF88;--bg:#000;--text:#fff;--muted:rgba(255,255,255,.6)}
   *{box-sizing:border-box;min-width:0}
   html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text);
-    font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+    font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
   [hidden]{display:none!important}
   #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
   #view.point{cursor:pointer}
   #view:active{cursor:grabbing}
 
-  /* one column of text: start, session or inside */
-  #side{position:fixed;left:max(24px,5vw);top:0;bottom:0;width:min(400px,36vw);display:flex;flex-direction:column;justify-content:center;pointer-events:none}
-  #side>section{pointer-events:auto}
-  h1,h2{font-family:var(--serif);font-weight:600;letter-spacing:-.015em;line-height:1.08;margin:0 0 16px;text-wrap:balance}
-  h1{font-size:clamp(32px,3.1vw,46px)}
-  h2{font-size:30px}
-  p{margin:0 0 24px;color:var(--muted);text-wrap:pretty}
-  .row{display:flex;flex-wrap:wrap;gap:12px}
-  button{font:inherit;color:var(--text);background:none;border:1px solid var(--border);border-radius:4px;min-height:44px;padding:9px 18px;cursor:pointer}
-  button:hover{border-color:var(--text)}
-  button:focus-visible{outline:2px solid var(--text);outline-offset:3px}
-  .main{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
-  .main:hover{border-color:var(--accent);opacity:.86}
+  /* for screen readers and the keyboard: the focused part lights up on the model */
+  .quiet{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
-  /* session */
-  #roles{display:flex;gap:20px;border-bottom:1px solid var(--border);margin-bottom:18px}
-  #roles button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 0;margin-bottom:-1px;color:var(--muted);font-size:15px}
-  #roles button[aria-pressed=true]{color:var(--text);border-color:var(--accent)}
-  #status{display:flex;justify-content:space-between;font-size:14px;color:var(--muted);margin-bottom:12px;font-variant-numeric:tabular-nums}
-  #paper{height:min(330px,46vh);overflow-y:auto;margin-bottom:20px;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+  /* the conversation, the only text on the screen */
+  #talk{position:fixed;left:max(24px,5vw);top:0;bottom:0;width:min(400px,34vw);display:flex;flex-direction:column;justify-content:center;pointer-events:none;
+    opacity:0;visibility:hidden;transition:opacity .5s,visibility .5s}
+  #talk.on{opacity:1;visibility:visible}
+  #talk.on>*{pointer-events:auto}
+  #paper{height:min(400px,60vh);overflow-y:auto;scrollbar-width:none;outline-offset:8px;transition:opacity .4s}
+  #paper::-webkit-scrollbar{display:none}
+  #paper.away{opacity:0}
   #paper dl{margin:0}
   #paper dt{font-size:14px;color:var(--muted)}
-  #paper dd{margin:0 0 14px}
+  #paper dd{margin:0 0 16px}
   #paper.summary dt{color:var(--accent)}
-  #away{height:min(330px,46vh);margin-bottom:20px}
-  .note{font-size:13px;margin:16px 0 0}
-  #hint{min-height:3.1em}
-
-  /* what a press will do, shown at the pointer */
-  #tip{position:fixed;left:0;top:0;padding:5px 11px;border-radius:4px;background:var(--text);color:var(--bg);font-size:14px;white-space:nowrap;pointer-events:none}
-  /* ring around the next thing to press */
-  #mark{position:fixed;left:-22px;top:-22px;width:44px;height:44px;pointer-events:none}
-  #mark::before{content:"";position:absolute;inset:0;border:2px solid var(--text);border-radius:50%;animation:ping 2s ease-out infinite}
-  @keyframes ping{0%{transform:scale(.35);opacity:0}25%{opacity:.9}100%{transform:scale(1.15);opacity:0}}
-  @media (prefers-reduced-motion:reduce){#mark::before{animation:none;opacity:.7}}
-  /* the same actions for keyboard and screen reader: visible only when focused */
-  #keys button{position:fixed;left:16px;top:16px;background:var(--bg);opacity:0;pointer-events:none}
-  #keys button:focus{opacity:1;z-index:2}
-
-  /* names next to the parts when the box is open */
-  #names button{position:fixed;left:0;top:0;min-height:32px;padding:4px 10px;border-color:transparent;font-size:14px;color:var(--muted);white-space:nowrap}
-  #names button::before{content:"";position:absolute;inset:-4px 0}
-  #names button:hover,#names button[aria-pressed=true]{color:var(--text)}
-  #names button[aria-pressed=true]{border-color:var(--accent)}
-  #lines{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
-  #lines path{stroke:rgba(255,255,255,.28);fill:none}
-  #lines path.on{stroke:var(--accent)}
-  #detail{min-height:104px}
+  /* one dot per type of conversation */
+  #roles{display:flex;margin:12px 0 0 -13px;opacity:.45;transition:opacity .2s;align-self:flex-start}
+  #roles:hover,#roles:focus-within{opacity:1}
+  #roles button{width:32px;height:44px;padding:0;border:0;background:none;cursor:pointer;display:grid;place-items:center}
+  #roles button::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--text);opacity:.45}
+  #roles button:hover::before,#roles button[aria-pressed=true]::before{opacity:1}
+  #roles button:focus-visible{outline:2px solid var(--text);outline-offset:-6px}
 
   @media (max-width:800px){
-    #side{left:20px;right:20px;top:auto;bottom:max(20px,env(safe-area-inset-bottom));width:auto;justify-content:flex-end}
-    h1{font-size:32px;margin-bottom:10px} h2{font-size:24px;margin-bottom:8px}
-    p{margin-bottom:16px}
-    #paper,#away{height:26vh;margin-bottom:12px}
-    #roles{margin-bottom:10px} #status{margin-bottom:6px}
-    .note{margin-top:10px}
-    #detail{min-height:78px}
+    #talk{left:20px;right:20px;top:auto;bottom:max(12px,env(safe-area-inset-bottom));width:auto}
+    #paper{height:36vh}
+    #roles{margin-top:4px}
   }
+  @media (prefers-reduced-motion:reduce){#talk,#paper{transition:none}}
 </style>
 </head>
 <body>
-<canvas id="view" aria-label="3D model of the gadget. Drag to turn it. The buttons on the page do everything the model does."></canvas>
-<svg id="lines" aria-hidden="true"></svg>
-<div id="names" role="group" aria-label="Parts" hidden></div>
-
-<div id="mark" aria-hidden="true" hidden></div>
-<div id="tip" aria-hidden="true" hidden></div>
-<div id="keys" role="group" aria-label="Parts of the box you can press"></div>
-
-<main id="side">
-  <section id="start">
-    <h1>Notes from the conversation, made in the room</h1>
-    <p>Put the mic on the table and talk. The box writes the transcript and the summary itself. Nothing is sent to the cloud.</p>
-    <div class="row"><button class="main" id="go"></button><button id="open">Open the box</button></div>
-    <p class="note" id="hint" role="status">Everything on the box works. Press the power button, a cable, the lid or the mic. Drag to turn it.</p>
-  </section>
-
-  <section id="session" hidden>
-    <div id="roles" role="group" aria-label="Who is using it"></div>
-    <div id="status"><span id="state" role="status"></span><span id="clock"></span></div>
-    <div id="paper" tabindex="0" aria-label="Transcript and summary"></div>
-    <p id="away" hidden>The laptop cable is out. The box is still working, but you need the laptop to see the text. Plug the cable back in.</p>
-    <div class="row"><button class="main" id="stop"></button><button id="quit">Close</button></div>
-    <p class="note">Sample conversation. The text appears on the laptop connected to the box.</p>
-  </section>
-
-  <section id="inside" hidden>
-    <h2 id="partName"></h2>
-    <p id="detail" aria-live="polite"></p>
-    <button id="shut">Close the box</button>
-  </section>
+<canvas id="view" aria-hidden="true"></canvas>
+<h1 class="quiet">WarpDancer gadget demo</h1>
+<div id="keys" class="quiet" role="group" aria-label="Parts of the gadget"></div>
+<div id="status" class="quiet" role="status"></div>
+<main id="talk" aria-label="Conversation">
+  <div id="paper" tabindex="0"></div>
+  <div id="roles" role="group" aria-label="Type of conversation"></div>
 </main>
-
 <noscript>This demo needs JavaScript.</noscript>
 <script src="vendor/three.js"></script>
 <script src="gadget.js"></script>

@@ -50,26 +50,13 @@
       ]
     }
   };
-  const PARTS = {
-    mic: ['Mic', 'Picks up the whole table. It rests in the lid and is lifted out for a session.'],
-    lid: ['Lid', 'Holds the mic. Air moves through the slots in the sides and under the mic.'],
-    fan: ['Fan', 'Flat and speed controlled. The board turns it up only when the box works hard.'],
-    heatsink: ['Heatsink', 'Spreads the heat from the computer over its fins.'],
-    module: ['Computer', 'An Nvidia Jetson module. It runs the speech model and the language model that writes the summary.'],
-    board: ['Main board', 'Our own board. It connects the computer to power, the laptop and the mics.'],
-    ssd: ['Storage', 'Keeps the models and the recordings. They stay in the box.'],
-    base: ['Tray', 'Holds everything in place. The case is about 125 \u00d7 120 \u00d7 63 mm.']
-  };
-  const INSIDE = ['Inside the box', 'Pick a part to see what it does. Press the lid to close the box.'];
-
   /* ---------- 3D setup ---------- */
   const canvas = $('view'), css = getComputedStyle(document.documentElement);
   const accent = new T.Color(css.getPropertyValue('--accent').trim());
   let renderer;
   try { renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
   catch (e) {
-    $('start').querySelector('p').textContent = 'This demo needs WebGL, which is turned off in this browser.';
-    $('start').querySelector('.row').hidden = true;
+    $('paper').textContent = 'This demo needs WebGL, which is turned off in this browser.'; $('talk').className = 'on';
     throw e;
   }
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -216,7 +203,7 @@
     session: { x: 2, y: 14, z: 42, w: 334, h: 235, polar: .95, turn: .7 },
     inside: { x: 0, y: 192, z: 0, w: 250, h: 445, polar: 1.2, turn: .62 }
   };
-  let mode = 'start', small = false, area = { x: 0, y: 0, w: 1, h: 1 }, shift = null;
+  let mode = 'start', area = { x: 0, y: 0, w: 1, h: 1 }, shift = null;
   const look = { x: 0, y: 30, z: 0, dist: 700 };
   let swing = null;                          // camera turn in progress: {polar, turn}
 
@@ -224,13 +211,12 @@
     const s = SHOTS[mode], f = Math.tan(camera.fov * Math.PI / 360) * 2;
     return { x: s.x, y: s.y, z: s.z, dist: Math.max(s.h / (f * area.h / innerHeight), s.w / (f * area.w / innerHeight)) };
   }
-  // the free part of the screen, beside the text on a computer and above it on a phone
+  // the free part of the screen: all of it, or what the conversation leaves
   function measure() {
-    small = innerWidth <= 800;
-    const visible = [...$('side').children].find(e => !e.hidden).getBoundingClientRect();
-    area = small ? { x: 0, y: 8, w: innerWidth, h: Math.max(180, visible.top - 16) }
-      : { x: visible.right + 10, y: 20, w: innerWidth - visible.right - 30, h: innerHeight - 40 };
-    if (mode === 'inside') area.w -= small ? 96 : 60;   // room for the names
+    const small = innerWidth <= 800, text = $('talk').getBoundingClientRect();
+    area = { x: 0, y: 12, w: innerWidth, h: innerHeight - 24 };
+    if (mode === 'session') area = small ? { x: 0, y: 8, w: innerWidth, h: Math.max(180, text.top - 12) }
+      : { x: text.right + 10, y: 20, w: innerWidth - text.right - 30, h: innerHeight - 40 };
   }
   function resize() {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -267,32 +253,29 @@
 
   function setMode(m) {
     mode = m;
-    ['start', 'session', 'inside'].forEach(id => { $(id).hidden = id !== m; });
-    $('names').hidden = m !== 'inside'; $('lines').style.display = m === 'inside' ? '' : 'none';
+    $('talk').classList.toggle('on', m === 'session');
     if (m !== 'session') phase = 'idle';
-    if (m === 'inside') pick(null);
-    hover(null); refresh();
+    picked = null; hovered = null;
     swing = { polar: SHOTS[m].polar, turn: SHOTS[m].turn };
-    measure(); wake();
+    measure(); refresh();
   }
   function listen() {
     phase = 'listening'; clock = 0; written = 0; wordAt = reduce ? .2 : 1.9;
     words = [];
-    ROLES[role].talk.forEach(([who, line], i) => line.split(' ').forEach((w, j, all) => words.push({ w, who, first: !j, pause: j === all.length - 1 ? .75 : 0 })));
-    const list = document.createElement('dl'); $('paper').replaceChildren(list); $('paper').className = '';
-    $('state').textContent = 'Listening'; refresh(); $('stop').textContent = 'Stop and summarise'; $('stop').hidden = false;
+    ROLES[role].talk.forEach(([who, line]) => line.split(' ').forEach((w, j, all) => words.push({ w, who, first: !j, pause: j === all.length - 1 ? .75 : 0 })));
+    const list = document.createElement('dl'); $('paper').replaceChildren(list); $('paper').classList.remove('summary');
     [...$('roles').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.role === role)));
-    if (mode !== 'session') setMode('session'); else wake();
+    if (mode !== 'session') setMode('session'); else refresh();
+    tell('Listening');
   }
   function summarise() {
-    phase = 'writing'; wordAt = clock + 1.6; $('state').textContent = 'Writing the summary'; $('stop').hidden = true; wake();
+    phase = 'writing'; wordAt = clock + 1.6; refresh(); tell('Writing the summary');
   }
   function showSummary() {
     phase = 'done';
     const list = document.createElement('dl');
     ROLES[role].summary.forEach(([a, b]) => { const t = document.createElement('dt'), d = document.createElement('dd'); t.textContent = a; d.textContent = b; list.append(t, d); });
-    $('paper').replaceChildren(list); $('paper').className = 'summary'; $('paper').scrollTop = 0;
-    $('state').textContent = 'Summary ready'; $('stop').textContent = 'Start again'; $('stop').hidden = false; wake();
+    $('paper').replaceChildren(list); $('paper').classList.add('summary'); refresh(); tell('Summary ready');
   }
   function writeWord() {
     const { w, who, first, pause } = words[written++], list = $('paper').firstChild;
@@ -300,91 +283,63 @@
     list.lastChild.append((first ? '' : ' ') + w);
     $('paper').scrollTop = $('paper').scrollHeight;
     wordAt += .12 + w.length * .022 + pause;
-    if (written === words.length) $('state').textContent = 'Conversation finished';
   }
   const talking = () => phase === 'listening' && cables.mic.on && clock > 1.7 && written < words.length;
 
-  /* ---------- the box itself: power, cables, lid, mic ---------- */
-  const say = text => { $('hint').textContent = text; };
+  /* ---------- the gadget itself: power, cables, lid, mic ---------- */
+  const tell = text => { $('status').textContent = text; };   // for screen readers only
   const usable = () => powered && cables.mic.on;
-  // the next thing to press, used for the main button and the ring on the model
-  function next() {
-    if (!cables.power.on) return ['cable-power', 'Plug in the power'];
-    if (!powered) return ['button', 'Turn it on'];
-    if (!cables.mic.on) return ['cable-mic', 'Plug in the mic'];
-    return ['mic', 'Start a conversation'];
-  }
-  function label(k) {                        // what a press on this part will do
+  // the next thing to press; its light breathes on the model
+  const next = () => !cables.power.on ? 'cable-power' : !powered ? 'button' : !cables.mic.on ? 'cable-mic' : 'mic';
+  // blinks a part, in answer to a press that needs something else first
+  let blink = { key: null, left: 0 };
+  function point(k) { blink = { key: k, left: reduce ? .6 : 1.2 }; wake(); }
+
+  function label(k) {
     if (k === 'button') return powered ? 'Turn off' : 'Turn on';
-    if (k.startsWith('cable-')) { const c = k.slice(6); return (cables[c].on ? 'Unplug the ' : 'Plug in the ') + c; }
-    if (k === 'phone') return 'A normal phone, for scale';
     if (k === 'lid') return mode === 'inside' ? 'Close the box' : 'Open the box';
-    if (mode === 'inside') return PARTS[k][0];
-    return phase === 'listening' ? 'Stop and summarise' : 'Start a conversation';
+    if (k === 'mic') return phase === 'listening' ? 'Stop and summarise' : 'Start a conversation';
+    const c = k.slice(6); return (cables[c].on ? 'Unplug the ' : 'Plug in the ') + c + ' cable';
   }
   function refresh() {
-    $('go').textContent = next()[1];
-    const cut = !cables.laptop.on; $('away').hidden = !cut; $('paper').hidden = cut;
-    if (!cut) $('paper').scrollTop = phase === 'listening' ? $('paper').scrollHeight : 0;
-    if (phase === 'listening') $('state').textContent = !cables.mic.on ? 'Mic unplugged, waiting' : words.length && written === words.length ? 'Conversation finished' : 'Listening';
+    $('paper').classList.toggle('away', !cables.laptop.on);     // the text lives on the laptop
+    $('paper').scrollTop = phase === 'listening' ? $('paper').scrollHeight : 0;
     [...$('keys').children].forEach(b => { b.textContent = label(b.dataset.key); });
     wake();
   }
-  function setPower(on, why) {
-    const busy = mode === 'session';
+  function setPower(on) {
     powered = on;
-    if (!on && busy) setMode('start');
-    say(on ? 'The box is on. Press the mic to start a conversation.' : why || (busy ? 'The box is off, so the conversation ended.' : 'The box is off.'));
-    refresh();
+    if (!on && mode === 'session') setMode('start');
+    refresh(); tell(on ? 'The box is on' : 'The box is off');
   }
-  function togglePlug(k) {
-    const c = cables[k]; c.on = !c.on;
-    if (k === 'power') {
-      if (!c.on && powered) setPower(false, 'The box lost power and turned off. It has no battery.');
-      else say(c.on ? 'Power is connected. Press the power button.' : 'The power cable is out.');
-    } else if (k === 'laptop') say(c.on ? 'The laptop is connected. Transcripts and summaries show up there.' : 'The laptop is unplugged. The box still works, but you cannot see the text.');
-    else say(c.on ? 'The mic is connected.' : 'The mic is unplugged. The box cannot hear anything.');
-    refresh();
-  }
-  // everything that can be pressed ends up here, from the model, the buttons and the keyboard
+  // every press ends up here, from the model or the keyboard
   function press(k) {
     if (k === 'button') {
-      if (!powered && !cables.power.on) say('Nothing happens. Plug in the power cable first.');
-      else setPower(!powered);
-    } else if (k.startsWith('cable-')) togglePlug(k.slice(6));
-    else if (k === 'lid') {
+      if (!powered && !cables.power.on) point('cable-power'); else setPower(!powered);
+    } else if (k.startsWith('cable-')) {
+      const c = cables[k.slice(6)]; c.on = !c.on;
+      if (k === 'cable-power' && !c.on && powered) setPower(false); else refresh();
+    } else if (k === 'lid') {
       if (mode === 'inside') setMode('start');
-      else if (phase === 'listening' || phase === 'writing') $('state').textContent = 'Stop the conversation before you open the box';
+      else if (phase === 'listening' || phase === 'writing') point('mic');   // finish the conversation first
       else setMode('inside');
     } else if (k === 'mic') {
       if (phase === 'listening') summarise();
       else if (phase === 'writing') return;
-      else if (usable()) listen();
-      else { if (mode !== 'start') setMode('start'); say(!powered ? 'The mic needs the box to be on. ' + (cables.power.on ? 'Press the power button first.' : 'Plug in the power cable first.') : 'Plug in the mic cable first.'); }
+      else if (!usable()) point(next());
+      else { listen(); if (!cables.laptop.on) point('cable-laptop'); }
     }
   }
 
-  function pick(k) {
-    picked = picked === k ? null : k;
-    const [name, text] = picked ? PARTS[picked] : INSIDE;
-    $('partName').textContent = name; $('detail').textContent = text;
-    [...$('names').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.part === picked)));
-    wake();
-  }
-
-  $('roles').innerHTML = Object.entries(ROLES).map(([k, r]) => `<button data-role="${k}">${r.name}</button>`).join('');
-  $('roles').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { role = b.dataset.role; if (usable()) listen(); else press('mic'); } });
-  const order = [...G.parts].reverse();
-  $('names').innerHTML = order.map(p => `<button data-part="${p.key}" aria-pressed="false">${PARTS[p.key][0]}</button>`).join('');
-  $('names').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.part); });
-  $('lines').innerHTML = order.map(() => '<path/>').join('');
-  $('go').addEventListener('click', () => { press(next()[0]); if (mode === 'session') $('stop').focus({ preventScroll: true }); });
-  $('keys').innerHTML = ['button', 'cable-power', 'cable-laptop', 'cable-mic'].map(k => `<button data-key="${k}"></button>`).join('');
+  $('roles').innerHTML = Object.entries(ROLES).map(([k, r]) => `<button data-role="${k}" aria-label="${r.name}"></button>`).join('');
+  $('roles').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    role = b.dataset.role; if (usable()) listen(); else point(next());
+  });
+  $('keys').innerHTML = ['button', 'mic', 'lid', 'cable-power', 'cable-laptop', 'cable-mic'].map(k => `<button data-key="${k}"></button>`).join('');
   $('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (b) press(b.dataset.key); });
-  $('stop').addEventListener('click', () => press('mic'));
-  $('quit').addEventListener('click', () => { setMode('start'); $('go').focus({ preventScroll: true }); });
-  $('open').addEventListener('click', () => { setMode('inside'); $('shut').focus({ preventScroll: true }); });
-  $('shut').addEventListener('click', () => { setMode('start'); $('open').focus({ preventScroll: true }); });
+  $('keys').addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) hover(e.target.dataset.key); });
+  $('keys').addEventListener('focusout', () => hover(null));
   addEventListener('keydown', e => { if (e.key === 'Escape' && mode !== 'start') setMode('start'); });
 
   // clicks on the model
@@ -399,65 +354,34 @@
     // closed: the tray does nothing, and whatever shows through the vents counts as the lid
     return k === 'base' ? null : byKey[k] && k !== 'mic' ? 'lid' : k;
   }
-  function hover(k, e) {
-    if (k !== hovered) { hovered = k; canvas.classList.toggle('point', !!k && k !== 'phone'); wake(); }
-    $('tip').hidden = !k;
-    if (!k) return;
-    $('tip').textContent = label(k);
-    const w = $('tip').offsetWidth, x = Math.min(e.clientX + 16, innerWidth - w - 8);
-    $('tip').style.transform = `translate(${x}px,${Math.max(8, e.clientY - 40)}px)`;
+  function hover(k) {
+    if (k === 'phone') k = null;
+    if (k !== hovered) { hovered = k; canvas.classList.toggle('point', !!k); wake(); }
   }
   let down = null;
   canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; hover(null); });
-  canvas.addEventListener('pointermove', e => { if (!e.buttons && e.pointerType === 'mouse') hover(hit(e), e); });
+  canvas.addEventListener('pointermove', e => { if (!e.buttons && e.pointerType === 'mouse') hover(hit(e)); });
   canvas.addEventListener('pointerleave', () => hover(null));
   canvas.addEventListener('click', e => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
-    const k = hit(e); hover(null);
-    if (!k || k === 'phone') return;
-    if (mode === 'inside' && PARTS[k] && k !== 'lid') pick(k); else press(k);
+    const k = hit(e); if (e.pointerType !== 'mouse') hover(null);
+    if (mode === 'inside' && !['lid', 'button'].includes(k) && !(k || '').startsWith('cable-')) { picked = picked === k ? null : k; wake(); }
+    else if (k && k !== 'phone') press(k);
   });
-
-  // ring around the next thing to press
-  const spot = new T.Vector3();
-  function placeMark() {
-    const k = next()[0], show = mode === 'start' && open[1] < .02;
-    $('mark').hidden = !show;
-    if (!show) return;
-    if (k === 'button') G.button.getWorldPosition(spot);
-    else if (k === 'mic') spot.copy(G.body.position).setY(G.body.position.y + G.micHeight);
-    else spot.copy(cables[k.slice(6)].plug.position);
-    spot.project(camera);
-    $('mark').style.transform = `translate(${(spot.x + 1) / 2 * innerWidth}px,${(1 - spot.y) / 2 * innerHeight}px)`;
-  }
-
-  /* ---------- names beside the open box ---------- */
-  function placeNames(open) {
-    const right = v(1, 0, 0).applyQuaternion(camera.quaternion), buttons = $('names').children, paths = $('lines').children;
-    const mid = { mic: 6, lid: 48, fan: 50, heatsink: 38, module: 24, board: 13, ssd: 8, base: 14 };
-    const half = { mic: 25, lid: 72, fan: 42, heatsink: 52, module: 54, board: 66, ssd: 32, base: 72 };
-    const spots = order.map(p => {
-      const c = v(0, mid[p.key] + p.group.position.y + (p.key === 'mic' ? G.micDock : 0), 0).addScaledVector(right, half[p.key]).project(camera);
-      return [(c.x + 1) / 2 * innerWidth, (1 - c.y) / 2 * innerHeight];
-    });
-    const gap = small ? 34 : 40, x = Math.min(Math.max(...spots.map(s => s[0])) + (small ? 12 : 44), innerWidth - (small ? 96 : 120));
-    let y = -1e9;
-    const ys = spots.map(s => (y = Math.max(s[1], y + gap)));
-    spots.forEach(([sx, sy], i) => {
-      buttons[i].style.transform = `translate(${x}px,${ys[i]}px) translateY(-50%)`;
-      paths[i].setAttribute('d', `M${sx} ${sy}L${x - 18} ${ys[i]}H${x - 2}`);
-      paths[i].classList.toggle('on', order[i].key === picked);
-    });
-    $('names').style.opacity = $('lines').style.opacity = ease(.8, 1, open);
-  }
 
   /* ---------- animation: runs only while something moves ---------- */
   const open = G.parts.map(() => 0), glow = { seam: 0, mic: 0 }, tint = new T.Color(), white = new T.Color('#fff'), offLight = new T.Color('#15181a');
   let last = 0, running = false, spin = 0;
   function wake() { if (!running) { running = true; last = 0; requestAnimationFrame(frame); } }
+  const lit = k => blink.left > 0 && blink.key === k && (reduce || blink.left % .4 > .18);
   function frame(now) {
     const dt = last ? Math.min(.05, (now - last) / 1000) : .016; last = now;
     let busy = aim(dt);
+    if (blink.left > 0) { blink.left -= dt; busy = true; }
+    // the part to press next breathes slowly
+    const waiting = mode === 'start' || phase === 'done' ? next() : null;
+    const breath = reduce ? 1 : .5 - .5 * Math.cos(now / 1000 * 2.6);
+    if (waiting && !reduce) busy = true;
     if (controls.update()) busy = true;
 
     // session
@@ -466,7 +390,6 @@
       while (phase === 'listening' && written < words.length && clock >= wordAt) writeWord();
       if (phase === 'writing' && clock >= wordAt) showSummary();
     }
-    const secs = Math.floor(clock); $('clock').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 
     // parts
     G.parts.forEach((p, i) => {
@@ -474,7 +397,7 @@
       const d = to - open[i]; open[i] = reduce || Math.abs(d) < .0005 ? to : open[i] + d * (1 - Math.exp(-dt * lag));
       if (open[i] !== to) busy = true;
       p.group.position.y = p.lift * open[i];
-      const focus = picked || (mode === 'inside' && PARTS[hovered] ? hovered : null), lift = mode !== 'inside' && hovered === p.key ? 1.5 : 1, dim = mode === 'inside' && focus && focus !== p.key ? .3 : lift;
+      const dim = picked && picked !== p.key ? .22 : picked ? 2.2 : hovered === p.key || lit(p.key) ? 1.6 : 1;
       if (Math.abs(dim - p.dim) > .004) { busy = true; p.dim += (dim - p.dim) * (reduce ? 1 : 1 - Math.exp(-dt * 10)); }
       else p.dim = dim;
       p.mats.forEach(({ m, base }) => m.color.copy(base).multiplyScalar(p.dim));
@@ -488,7 +411,7 @@
       const to = c.on ? 1 : 0;
       if (c.at !== to) { busy = true; c.at = reduce ? to : clamp(c.at + (to ? 1 : -1) * dt / .7); }
       if (k !== 'mic') placeCable(k);
-      c.mat.color.copy(c.base).multiplyScalar(hovered === 'cable-' + k ? 3 : 1);
+      c.mat.color.copy(c.base).multiplyScalar(lit('cable-' + k) ? 9 : hovered === 'cable-' + k ? 3 : waiting === 'cable-' + k ? 1 + 3 * breath : 1);
     }
     cables.mic.mat.transparent = opened > .001; cables.mic.mat.opacity = 1 - opened;
     cables.mic.group.visible = opened < .5;
@@ -506,16 +429,17 @@
     if (Math.abs(seamTo - glow.seam) + Math.abs(micLight - glow.mic) > .004) busy = true;
     glow.seam += (seamTo - glow.seam) * fade; glow.mic += (micLight - glow.mic) * fade;
     G.seamMat.color.copy(accent).multiplyScalar((.05 + .95 * glow.seam) * (mode === 'inside' ? byKey.base.dim : 1));
-    G.buttonMat.color.copy(hovered === 'button' ? white : accent).multiplyScalar(hovered === 'button' ? 1 : powered ? .95 : .22);
+    const pushing = hovered === 'button' || lit('button');
+    G.buttonMat.color.copy(pushing ? white : accent).multiplyScalar(pushing || powered ? 1 : waiting === 'button' ? .15 + .85 * breath : .15);
     boxGlow.material.opacity = .13 * glow.seam * (1 - opened);
     micGlow.material.opacity = glow.mic * (.1 + .16 * voice) * ease(.7, 1, micT);
     const n = G.lights.count;
     for (let i = 0; i < n; i++) {
       const wave = voice ? clamp(.35 + voice * (.6 + .6 * Math.sin(i / n * Math.PI * 6 + t * 4) * Math.sin(i / n * Math.PI * 4 - t * 6))) : .4;
-      G.lights.setColorAt(i, tint.copy(offLight).lerp(accent, glow.mic * wave).multiplyScalar(byKey.mic.dim));
+      G.lights.setColorAt(i, tint.copy(offLight).lerp(accent, Math.max(glow.mic * wave, waiting === 'mic' ? .55 * breath : 0)).multiplyScalar(byKey.mic.dim));
     }
     G.lights.instanceColor.needsUpdate = true;
-    const hint = hovered === 'mic' && mode !== 'inside';
+    const hint = mode !== 'inside' && (hovered === 'mic' || lit('mic'));
     G.dot.material.color.copy(hint ? white : accent).multiplyScalar(hint ? 1 : !hears ? .08 : mix(.55, 1, glow.mic) * byKey.mic.dim);
 
     // fan
@@ -523,13 +447,10 @@
     if (!reduce && spin > .02) { G.rotor.rotation.y += spin * dt; busy = true; }
 
     renderer.render(scene, camera);
-    placeMark();
-    if (mode === 'inside') placeNames(open[open.length - 1]);
     if (busy) requestAnimationFrame(frame); else running = false;
   }
 
   camera.position.setFromSpherical(new T.Spherical(700, SHOTS.start.polar, SHOTS.start.turn));
   addEventListener('resize', resize);
-  $('lines').style.display = 'none';
   refresh(); resize();
 }

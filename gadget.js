@@ -116,16 +116,6 @@ function buildGadget(T, accent) {
     base.add(new T.ShapeGeometry(ring).rotateY(PI / 2).translate(x + .08, 14, z), metal(base), false);
     base.add(new T.ShapeGeometry(rounded(T.Shape, w, h, r)).rotateY(PI / 2).translate(x + .16, 14, z), dark(base), false);
   });
-  // names printed above the ports
-  const portCanvas = document.createElement('canvas'); portCanvas.width = 2048; portCanvas.height = 96;
-  {
-    const c = portCanvas.getContext('2d'); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '600 62px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    [['Power', 'power'], ['Laptop', 'laptop'], ['Mic', 'spare'], ['Mic', 'mic']].forEach(([t, k]) => c.fillText(t, (.5 - PORTS[k][0] / 108) * 2048, 50));
-  }
-  const portTexture = new T.CanvasTexture(portCanvas); portTexture.anisotropy = 8; portTexture.colorSpace = T.SRGBColorSpace;
-  const portNames = new T.Mesh(new T.PlaneGeometry(108, 108 * 96 / 2048).rotateY(PI / 2), new T.MeshBasicMaterial({ map: portTexture, transparent: true, opacity: .62, depthWrite: false }));
-  portNames.position.set(W / 2 + .1, 21.8, 0); portNames.userData.part = 'base'; base.group.add(portNames);
 
   /* ---------- storage ---------- */
   const ssd = part('ssd', 34);
