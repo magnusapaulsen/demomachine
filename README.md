@@ -1,6 +1,6 @@
 # WarpDancer gadget demo
 
-An interactive 3D demo of the gadget: turn it, run a sample session, look inside.
+An interactive 3D demo of the gadget. Everything on the model can be pressed: the power button, the three cables, the lid and the mic. Drag to turn it.
 
 Open `index.html` in a browser. There is nothing to install or build.
 

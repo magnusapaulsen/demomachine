@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WarpDancer gadget demo</title>
-<meta name="claude:search" content="Interactive 3D product demo of a small black box with a round table microphone. You turn it around, tap the mic to run a sample session with a transcript and summary, and open the box to see its parts. Dark screen with green lights.">
+<meta name="claude:search" content="Interactive 3D product demo of a small black box with a round table microphone. You turn it around, press its power button, unplug its cables, press the mic to run a sample conversation with a transcript and summary, and press the lid to see the parts inside. A phone lies beside it for scale. Dark screen with green lights.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:wght@400..700&display=swap">
@@ -43,7 +43,20 @@
   #paper dt{font-size:14px;color:var(--muted)}
   #paper dd{margin:0 0 14px}
   #paper.summary dt{color:var(--accent)}
+  #away{height:min(330px,46vh);margin-bottom:20px}
   .note{font-size:13px;margin:16px 0 0}
+  #hint{min-height:3.1em}
+
+  /* what a press will do, shown at the pointer */
+  #tip{position:fixed;left:0;top:0;padding:5px 11px;border-radius:4px;background:var(--text);color:var(--bg);font-size:14px;white-space:nowrap;pointer-events:none}
+  /* ring around the next thing to press */
+  #mark{position:fixed;left:-22px;top:-22px;width:44px;height:44px;pointer-events:none}
+  #mark::before{content:"";position:absolute;inset:0;border:2px solid var(--text);border-radius:50%;animation:ping 2s ease-out infinite}
+  @keyframes ping{0%{transform:scale(.35);opacity:0}25%{opacity:.9}100%{transform:scale(1.15);opacity:0}}
+  @media (prefers-reduced-motion:reduce){#mark::before{animation:none;opacity:.7}}
+  /* the same actions for keyboard and screen reader: visible only when focused */
+  #keys button{position:fixed;left:16px;top:16px;background:var(--bg);opacity:0;pointer-events:none}
+  #keys button:focus{opacity:1;z-index:2}
 
   /* names next to the parts when the box is open */
   #names button{position:fixed;left:0;top:0;min-height:32px;padding:4px 10px;border-color:transparent;font-size:14px;color:var(--muted);white-space:nowrap}
@@ -59,7 +72,7 @@
     #side{left:20px;right:20px;top:auto;bottom:max(20px,env(safe-area-inset-bottom));width:auto;justify-content:flex-end}
     h1{font-size:32px;margin-bottom:10px} h2{font-size:24px;margin-bottom:8px}
     p{margin-bottom:16px}
-    #paper{height:26vh;margin-bottom:12px}
+    #paper,#away{height:26vh;margin-bottom:12px}
     #roles{margin-bottom:10px} #status{margin-bottom:6px}
     .note{margin-top:10px}
     #detail{min-height:78px}
@@ -71,18 +84,23 @@
 <svg id="lines" aria-hidden="true"></svg>
 <div id="names" role="group" aria-label="Parts" hidden></div>
 
+<div id="mark" aria-hidden="true" hidden></div>
+<div id="tip" aria-hidden="true" hidden></div>
+<div id="keys" role="group" aria-label="Parts of the box you can press"></div>
+
 <main id="side">
   <section id="start">
     <h1>Notes from the conversation, made in the room</h1>
     <p>Put the mic on the table and talk. The box writes the transcript and the summary itself. Nothing is sent to the cloud.</p>
-    <div class="row"><button class="main" id="go">Start a session</button><button id="open">Look inside</button></div>
-    <p class="note">Drag the box to turn it. Press the mic to start.</p>
+    <div class="row"><button class="main" id="go"></button><button id="open">Open the box</button></div>
+    <p class="note" id="hint" role="status">Everything on the box works. Press the power button, a cable, the lid or the mic. Drag to turn it.</p>
   </section>
 
   <section id="session" hidden>
     <div id="roles" role="group" aria-label="Who is using it"></div>
     <div id="status"><span id="state" role="status"></span><span id="clock"></span></div>
     <div id="paper" tabindex="0" aria-label="Transcript and summary"></div>
+    <p id="away" hidden>The laptop cable is out. The box is still working, but you need the laptop to see the text. Plug the cable back in.</p>
     <div class="row"><button class="main" id="stop"></button><button id="quit">Close</button></div>
     <p class="note">Sample conversation. The text appears on the laptop connected to the box.</p>
   </section>

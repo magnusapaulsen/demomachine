@@ -104,16 +104,28 @@ function buildGadget(T, accent) {
   const button = new T.Group(); button.position.set(W / 2 - 17, 13.5, D / 2);
   const cap = new T.Mesh(new T.CylinderGeometry(4.4, 4.6, 1.2, 40).rotateX(PI / 2), base.mat('cap', '#33363b', .4, .4));
   const halo = new T.Mesh(new T.RingGeometry(2.1, 2.7, 40).translate(0, 0, .65), buttonMat);
-  [cap, halo].forEach(m => { m.userData.part = 'base'; button.add(m); });
+  // invisible and larger than the button, so that it is easy to press
+  const reach = new T.Mesh(new T.CylinderGeometry(9, 9, 3, 16).rotateX(PI / 2)); reach.visible = false;
+  [cap, halo, reach].forEach(m => { m.userData.part = 'button'; button.add(m); });
   base.group.add(button);
-  // ports on the back: power, laptop, mic (USB-C), mic (USB-A)
-  const PORTS = { power: [44, 9, 3.6], laptop: [22, 9, 3.6], spare: [-4, 9, 3.6], mic: [-32, 13, 6] };
-  Object.values(PORTS).forEach(([x, w, h]) => {
-    const r = h > 5 ? .6 : h / 2 - .05, z = -D / 2;
+  // ports on the right: power, laptop, mic (USB-C), mic (USB-A), as [z, width, height]
+  const PORTS = { power: [-42, 9, 3.6], laptop: [-17, 9, 3.6], spare: [8, 9, 3.6], mic: [35, 13, 6] };
+  Object.values(PORTS).forEach(([z, w, h]) => {
+    const r = h > 5 ? .6 : h / 2 - .05, x = W / 2;
     const ring = rounded(T.Shape, w + 1.4, h + 1.4, r + .6);
-    base.add(new T.ShapeGeometry(ring).rotateY(PI).translate(x, 14, z - .08), metal(base), false);
-    base.add(new T.ShapeGeometry(rounded(T.Shape, w, h, r)).rotateY(PI).translate(x, 14, z - .16), dark(base), false);
+    base.add(new T.ShapeGeometry(ring).rotateY(PI / 2).translate(x + .08, 14, z), metal(base), false);
+    base.add(new T.ShapeGeometry(rounded(T.Shape, w, h, r)).rotateY(PI / 2).translate(x + .16, 14, z), dark(base), false);
   });
+  // names printed above the ports
+  const portCanvas = document.createElement('canvas'); portCanvas.width = 2048; portCanvas.height = 96;
+  {
+    const c = portCanvas.getContext('2d'); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '600 62px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    [['Power', 'power'], ['Laptop', 'laptop'], ['Mic', 'spare'], ['Mic', 'mic']].forEach(([t, k]) => c.fillText(t, (.5 - PORTS[k][0] / 108) * 2048, 50));
+  }
+  const portTexture = new T.CanvasTexture(portCanvas); portTexture.anisotropy = 8; portTexture.colorSpace = T.SRGBColorSpace;
+  const portNames = new T.Mesh(new T.PlaneGeometry(108, 108 * 96 / 2048).rotateY(PI / 2), new T.MeshBasicMaterial({ map: portTexture, transparent: true, opacity: .62, depthWrite: false }));
+  portNames.position.set(W / 2 + .1, 21.8, 0); portNames.userData.part = 'base'; base.group.add(portNames);
 
   /* ---------- storage ---------- */
   const ssd = part('ssd', 34);
@@ -128,10 +140,10 @@ function buildGadget(T, accent) {
   board.add(slab(plate, 12, 2.4), pcb(board));
   board.add(box(70, 2, 24, -8, 14.4, 12), chip(board));
   for (let r = 0; r < 5; r++) board.add(box(64, .3, 1.3, -8, 16.4, 4 + r * 4), gold(board), false);
-  [[50, 20], [50, 34]].forEach(([x, z]) => board.add(box(10, 5, 10, x, 14.4, z), metal(board)));
-  [[50, -8, 10, 8], [50, 6, 7, 7], [-52, 20, 8, 12], [-52, 38, 7, 7], [-20, 46, 14, 8], [12, 46, 10, 6], [30, 47, 6, 6]].forEach(([x, z, w, d]) => board.add(box(w, 1.8, d, x, 14.4, z), chip(board)));
+  [[34, -48], [20, -48]].forEach(([x, z]) => board.add(box(10, 5, 10, x, 14.4, z), metal(board)));
+  [[4, -48, 10, 8], [-10, -48, 7, 7], [36, 8, 8, 14], [-52, 20, 8, 12], [-52, 38, 7, 7], [-20, 46, 14, 8], [12, 46, 10, 6], [30, 47, 6, 6]].forEach(([x, z, w, d]) => board.add(box(w, 1.8, d, x, 14.4, z), chip(board)));
   board.add(new T.CylinderGeometry(6, 6, 2.6, 40).translate(-51, 15.7, -12), metal(board));
-  Object.values(PORTS).forEach(([x, w, h]) => board.add(box(w, h, 13, x, 14.4, -51), metal(board)));
+  Object.values(PORTS).forEach(([z, w, h]) => board.add(box(13, h, w, 54.5, 14.4, z), metal(board)));
 
   /* ---------- computer ---------- */
   const module = part('module', 114);
@@ -223,8 +235,28 @@ function buildGadget(T, accent) {
   body.add(dot);
   body.traverse(o => { o.userData.part = 'mic'; });
 
+  /* ---------- a phone, for scale: about 150 x 72 x 8 mm ---------- */
+  const phone = new T.Group(), phoneMats = [];
+  {
+    const L = 160.5, B = 76.7, h = 8.9, r = 15;
+    const mat = (color, roughness, metalness) => { const m = new T.MeshStandardMaterial({ color, roughness, metalness }); phoneMats.push(m); return m; };
+    const put = (g, m) => { const mesh = new T.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; mesh.userData.part = 'phone'; phone.add(mesh); };
+    const frameMat = mat('#8d9096', .34, .9), glass = mat('#85888e', .4, .1), lensRing = mat('#8f9298', .25, 1), lens = mat('#07080c', .12, .2), flash = mat('#f3ecd9', .5, 0), iris = mat('#1b2440', .1, .6);
+    put(skin(L, B, r, [...bottomFillet(1.8), ...topFillet(h, 1.8)]), frameMat);
+    put(flat(rounded(T.Shape, L - 3.6, B - 3.6, r - 1.8), h), glass);
+    const cx = -L / 2 + 25, cz = -B / 2 + 25, top = h + 1.9;
+    put(skin(41, 41, 11, [[0, h], ...topFillet(top, .9)]).translate(cx, 0, cz), glass);
+    put(flat(rounded(T.Shape, 39.2, 39.2, 10.1), top).translate(cx, 0, cz), glass);
+    [[-9, 9.5], [-9, -9.5], [8.5, 0]].forEach(([x, z]) => {
+      put(new T.CylinderGeometry(8, 8.2, 1.8, 48).translate(cx + x, top + .9, cz + z), lensRing);
+      put(new T.CylinderGeometry(6.8, 6.8, .2, 48).translate(cx + x, top + 1.9, cz + z), lens);
+      put(new T.CylinderGeometry(2.6, 2.6, .1, 32).translate(cx + x, top + 2.05, cz + z), iris);
+    });
+    put(new T.CylinderGeometry(2.6, 2.6, .3, 24).translate(cx + 11, top + .1, cz - 14), flash);
+  }
+
   return {
-    W, D, H, parts, rotor, body, lights, dot, seamMat, buttonMat, PORTS, drawWord,
+    W, D, H, parts, rotor, button, phone, phoneMats, body, lights, dot, seamMat, buttonMat, PORTS, drawWord,
     micHeight: MH, micRadius: MR, micDock: H - POCKET_DEPTH
   };
 }
