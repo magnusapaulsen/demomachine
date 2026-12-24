@@ -105,28 +105,30 @@
     stops.forEach(([at, v]) => g.addColorStop(at, `rgb(${v},${v},${v})`)); c.fillStyle = g; c.fillRect(0, 0, s, s);
   });
   // distance to a rounded box, turned into a falloff
-  const boxFall = (half, r, reach) => blurred(128, (c, s) => {
-    const im = c.createImageData(s, s), ext = half + reach;
+  const boxFall = (halfX, halfZ, r, reach) => blurred(128, (c, s) => {
+    const im = c.createImageData(s, s);
     for (let i = 0; i < s * s; i++) {
-      const x = Math.abs(((i % s) + .5) / s * 2 - 1) * ext - half + r, y = Math.abs((Math.floor(i / s) + .5) / s * 2 - 1) * ext - half + r;
+      const x = Math.abs(((i % s) + .5) / s * 2 - 1) * (halfX + reach) - halfX + r, y = Math.abs((Math.floor(i / s) + .5) / s * 2 - 1) * (halfZ + reach) - halfZ + r;
       const d = Math.hypot(Math.max(x, 0), Math.max(y, 0)) + Math.min(Math.max(x, y), 0) - r;
       const v = Math.pow(1 - Math.min(1, Math.max(0, d / reach)), 2.6) * 255;
       im.data.set([v, v, v, 255], i * 4);
     }
     c.putImageData(im, 0, 0);
   });
-  const ground = (size, material, y) => { const m = new T.Mesh(new T.PlaneGeometry(size, size).rotateX(-Math.PI / 2), material); m.position.y = y; scene.add(m); return m; };
-  const table = ground(1500, new T.MeshStandardMaterial({ color: '#0c0d0e', roughness: .75, metalness: 0, transparent: true, alphaMap: radial([[0, 255], [.18, 170], [.42, 40], [.7, 0], [1, 0]]) }), 0);
+  const ground = (w, d, material, y) => { const m = new T.Mesh(new T.PlaneGeometry(w, d).rotateX(-Math.PI / 2), material); m.position.y = y; scene.add(m); return m; };
+  const table = ground(1500, 1500, new T.MeshStandardMaterial({ color: '#0c0d0e', roughness: .75, metalness: 0, transparent: true, alphaMap: radial([[0, 255], [.18, 170], [.42, 40], [.7, 0], [1, 0]]) }), 0);
   table.receiveShadow = true;
   const shadeMat = map => new T.MeshBasicMaterial({ color: '#000', alphaMap: map, transparent: true, opacity: .85, depthWrite: false });
   const glowMat = map => new T.MeshBasicMaterial({ color: accent, map, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending });
-  const boxShade = ground(134 + 80, shadeMat(boxFall(67, 11, 40)), .15);
-  const boxGlow = ground(134 + 280, glowMat(boxFall(67, 11, 140)), .3);
-  const micShade = ground(54 + 36, shadeMat(boxFall(27, 27, 18)), .2);
-  const micGlow = ground(54 + 200, glowMat(boxFall(27, 27, 100)), .4);
+  const patch = (halfX, halfZ, r, reach, make, y) => ground(2 * (halfX + reach), 2 * (halfZ + reach), make(boxFall(halfX, halfZ, r, reach)), y);
+  const boxShade = patch(G.W / 2, G.D / 2, 11, 40, shadeMat, .15);
+  const boxGlow = patch(G.W / 2, G.D / 2, 11, 140, glowMat, .3);
+  const micShade = patch(27, 27, 27, 18, shadeMat, .2);
+  const micGlow = patch(27, 27, 27, 100, glowMat, .4);
 
   // the phone lies in front of the box
-  const PHONE_SPOT = [-22, 0, 126];
+  const PHONE_SPOT = [-20, 0, 108];
+  G.phone.rotation.y = Math.PI / 2;
   G.phone.position.set(...PHONE_SPOT); scene.add(G.phone);
 
   /* ---------- cables ---------- */
@@ -138,23 +140,26 @@
   Object.entries({ power: [11, 6, 9, 3], laptop: [11, 6, 9, 3], mic: [14, 7.6, 12, 4.6] }).forEach(([k, [w, h, tw, th]]) => {
     const mat = new T.MeshStandardMaterial({ color: '#17181a', roughness: .6 });
     const plug = new T.Group(), wire = new T.Mesh(new T.BufferGeometry(), mat);
-    const body = new T.Mesh(new T.BoxGeometry(17, h, w), mat), tip = new T.Mesh(new T.BoxGeometry(9, th, tw).translate(-12.5, 0, 0), tipMat);
+    const body = new T.Mesh(new T.BoxGeometry(17, h, w), mat), tip = new T.Mesh(new T.BoxGeometry(1, th, tw), tipMat);
     const reach = new T.Mesh(new T.BoxGeometry(30, 20, 21)); reach.visible = false;   // easier to press
     plug.add(body, tip, reach);
     [wire, body, tip].forEach(m => { m.castShadow = true; });
     [wire, body, tip, reach].forEach(m => { m.userData.part = 'cable-' + k; });
     const group = new T.Group(); group.add(plug, wire); scene.add(group);
-    cables[k] = { group, plug, wire, mat, h, z: G.PORTS[k][0], on: true, at: 1, drawn: -1, base: mat.color.clone() };
+    cables[k] = { group, plug, tip, wire, mat, h, z: G.PORTS[k][0], y: G.PORTS[k][3], on: true, at: 1, drawn: -1, base: mat.color.clone() };
   });
   // moves the plug and returns the point where the wire leaves it
   function placePlug(c) {
     const out = ease(0, .55, 1 - c.at), drop = ease(.45, 1, 1 - c.at);
-    c.plug.position.set(G.W / 2 + 9 + 34 * out, mix(14, c.h / 2 + .2, drop), c.z);
+    c.plug.position.set(G.W / 2 + 9 + 34 * out, mix(c.y, c.h / 2 + .2, drop), c.z);
+    // the metal tip never reaches past the wall, so it does not show inside the open box
+    const len = Math.min(8.5, c.plug.position.x - 8.5 - (G.W / 2 - 2.5));
+    c.tip.scale.x = len; c.tip.position.x = -8.5 - len / 2;
     return c.plug.position.clone().add(v(8, 0, 0));
   }
   const ROUTES = {                          // from the plug to somewhere off the table
-    power: [[150, 1.9, -62], [250, 1.9, -150], [470, 1.9, -330], [800, 1.9, -560]],
-    laptop: [[155, 1.9, -22], [260, 1.9, -60], [480, 1.9, -190], [820, 1.9, -330]]
+    power: [[142, 1.9, -46], [242, 1.9, -134], [470, 1.9, -330], [800, 1.9, -560]],
+    laptop: [[147, 1.9, -17], [252, 1.9, -55], [480, 1.9, -190], [820, 1.9, -330]]
   };
   function placeCable(k) {
     const c = cables[k];
@@ -168,7 +173,7 @@
   const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
   const mix = (a, b, t) => a + (b - a) * t;
   const ease = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-  const MIC_SPOT = v(118, 0, 128);          // where the mic stands on the table
+  const MIC_SPOT = v(106, 0, 108);          // where the mic stands on the table
   let cableAt = '';
   function placeMic(t) {
     const rise = ease(0, .3, t), go = ease(.18, .78, t), down = ease(.62, 1, t), c = cables.mic;
@@ -186,9 +191,9 @@
     c.wire.geometry.dispose();
     c.wire.geometry = tube([
       out(G.micRadius - 1), out(G.micRadius + 9),
-      between([57, 71.5, 8], [e.x + 34, 1.9, 82], hump),
-      between([79, 56, 18], [e.x + 26, 1.9, 60], hump * .5),
-      between([e.x + 13, e.y + 11, c.z - 4], [e.x + 14, e.y - 5, c.z + 8], 0),
+      between([58, 65.5, 5], [e.x + 28, 1.9, 66], hump),
+      between([76, 58, 11], [e.x + 24, 1.9, 46], hump * .5),
+      between([e.x + 11, e.y + 14, c.z - 4], [e.x + 13, Math.max(1.9, e.y - 7), c.z + 9], 0),
       e
     ]);
   }
@@ -199,16 +204,17 @@
   const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches;
   // what each mode looks at: the centre, and how much room it needs
   const SHOTS = {
-    start: { x: -2, y: 18, z: 38, w: 334, h: 235, polar: 1.0, turn: .74 },
-    session: { x: 2, y: 14, z: 42, w: 334, h: 235, polar: .95, turn: .7 },
-    inside: { x: 0, y: 192, z: 0, w: 250, h: 445, polar: 1.2, turn: .62 }
+    start: { x: 0, y: 8, z: 44, w: 305, h: 250, polar: 1.0, turn: .74 },
+    session: { x: 0, y: 8, z: 46, w: 305, h: 250, polar: .95, turn: .7 },
+    inside: { x: 0, y: 172, z: 0, w: 215, h: 400, polar: 1.2, turn: .62 }
   };
+  const MIDDLE = { base: 13, ssd: 8, board: 15, module: 24, heatsink: 37, fan: 48, lid: 44, mic: 62 };   // heights, for close-ups
   let mode = 'start', area = { x: 0, y: 0, w: 1, h: 1 }, shift = null;
   const look = { x: 0, y: 30, z: 0, dist: 700 };
   let swing = null;                          // camera turn in progress: {polar, turn}
 
   function goal() {
-    const s = SHOTS[mode], f = Math.tan(camera.fov * Math.PI / 360) * 2;
+    const s = picked ? { x: 0, y: MIDDLE[picked] + byKey[picked].lift, z: 0, w: 170, h: 135 } : SHOTS[mode], f = Math.tan(camera.fov * Math.PI / 360) * 2;
     return { x: s.x, y: s.y, z: s.z, dist: Math.max(s.h / (f * area.h / innerHeight), s.w / (f * area.w / innerHeight)) };
   }
   // the free part of the screen: all of it, or what the conversation leaves
@@ -248,13 +254,14 @@
 
   /* ---------- modes ---------- */
   let role = 'physio', phase = 'idle';       // idle, listening, writing, done
-  let powered = false;
+  let powered = false, micOut = false;         // micOut: taken out by hand, without a conversation
   let clock = 0, wordAt = 0, words = [], written = 0, micT = 0, picked = null, hovered = null;
 
   function setMode(m) {
     mode = m;
     $('talk').classList.toggle('on', m === 'session');
     if (m !== 'session') phase = 'idle';
+    if (m === 'inside') micOut = false;
     picked = null; hovered = null;
     swing = { polar: SHOTS[m].polar, turn: SHOTS[m].turn };
     measure(); refresh();
@@ -269,7 +276,7 @@
     tell('Listening');
   }
   function summarise() {
-    phase = 'writing'; wordAt = clock + 1.6; refresh(); tell('Writing the summary');
+    phase = 'writing'; micOut = false; wordAt = clock + 1.6; refresh(); tell('Writing the summary');
   }
   function showSummary() {
     phase = 'done';
@@ -298,7 +305,7 @@
   function label(k) {
     if (k === 'button') return powered ? 'Turn off' : 'Turn on';
     if (k === 'lid') return mode === 'inside' ? 'Close the box' : 'Open the box';
-    if (k === 'mic') return phase === 'listening' ? 'Stop and summarise' : 'Start a conversation';
+    if (k === 'mic') return phase === 'listening' ? 'Stop and summarise' : usable() ? 'Start a conversation' : micOut ? 'Put the mic back' : 'Take the mic out';
     const c = k.slice(6); return (cables[c].on ? 'Unplug the ' : 'Plug in the ') + c + ' cable';
   }
   function refresh() {
@@ -309,7 +316,7 @@
   }
   function setPower(on) {
     powered = on;
-    if (!on && mode === 'session') setMode('start');
+    if (!on && mode === 'session') { micOut = phase === 'listening'; setMode('start'); }   // the mic stays where it is
     refresh(); tell(on ? 'The box is on' : 'The box is off');
   }
   // every press ends up here, from the model or the keyboard
@@ -326,7 +333,7 @@
     } else if (k === 'mic') {
       if (phase === 'listening') summarise();
       else if (phase === 'writing') return;
-      else if (!usable()) point(next());
+      else if (!usable()) { micOut = !micOut; refresh(); tell(micOut ? 'The mic is on the table' : 'The mic is back in the lid'); }
       else { listen(); if (!cables.laptop.on) point('cable-laptop'); }
     }
   }
@@ -344,11 +351,12 @@
 
   // clicks on the model
   const ray = new T.Raycaster(), at = new T.Vector2();
-  const targets = [root, G.phone, ...Object.values(cables).map(c => c.group)];
+  const around = [G.phone, ...Object.values(cables).map(c => c.group)];
+  const shut = ['lid', 'mic', 'base'].map(k => byKey[k].group).concat(around), opened = [root, ...around];   // skips what the case hides
   function hit(e) {
     at.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
     ray.setFromCamera(at, camera);
-    const found = ray.intersectObjects(targets, true).find(h => mode !== 'inside' || !['phone', 'cable-mic'].includes(h.object.userData.part));
+    const found = ray.intersectObjects(mode === 'inside' ? opened : shut, true).find(h => mode !== 'inside' || !['phone', 'cable-mic'].includes(h.object.userData.part));
     const k = found ? found.object.userData.part : null;
     if (mode === 'inside' || !k) return k;
     // closed: the tray does nothing, and whatever shows through the vents counts as the lid
@@ -358,6 +366,11 @@
     if (k === 'phone') k = null;
     if (k !== hovered) { hovered = k; canvas.classList.toggle('point', !!k); wake(); }
   }
+  // moves in on one part of the open box, or back out again
+  function closeUp(k) {
+    picked = k; hovered = null;
+    swing = { polar: k ? .92 : SHOTS.inside.polar, turn: SHOTS.inside.turn }; wake();
+  }
   let down = null;
   canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; hover(null); });
   canvas.addEventListener('pointermove', e => { if (!e.buttons && e.pointerType === 'mouse') hover(hit(e)); });
@@ -365,7 +378,8 @@
   canvas.addEventListener('click', e => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     const k = hit(e); if (e.pointerType !== 'mouse') hover(null);
-    if (mode === 'inside' && !['lid', 'button'].includes(k) && !(k || '').startsWith('cable-')) { picked = picked === k ? null : k; wake(); }
+    if (picked) closeUp(null);                                   // any press leaves the close-up
+    else if (mode === 'inside' && byKey[k] && k !== 'lid') closeUp(k);
     else if (k && k !== 'phone') press(k);
   });
 
@@ -397,9 +411,10 @@
       const d = to - open[i]; open[i] = reduce || Math.abs(d) < .0005 ? to : open[i] + d * (1 - Math.exp(-dt * lag));
       if (open[i] !== to) busy = true;
       p.group.position.y = p.lift * open[i];
-      const dim = picked && picked !== p.key ? .22 : picked ? 2.2 : hovered === p.key || lit(p.key) ? 1.6 : 1;
+      const dim = picked && picked !== p.key ? .1 : picked ? 1.25 : hovered === p.key || lit(p.key) ? 1.6 : 1;
       if (Math.abs(dim - p.dim) > .004) { busy = true; p.dim += (dim - p.dim) * (reduce ? 1 : 1 - Math.exp(-dt * 10)); }
       else p.dim = dim;
+      p.group.visible = !(picked && p.dim < .16 && i > G.parts.indexOf(byKey[picked]));   // nothing above blocks a close-up
       p.mats.forEach(({ m, base }) => m.color.copy(base).multiplyScalar(p.dim));
     });
     const opened = open[1];
@@ -417,7 +432,7 @@
     cables.mic.group.visible = opened < .5;
 
     // mic
-    const micTo = phase === 'listening' ? 1 : 0;
+    const micTo = phase === 'listening' || micOut ? 1 : 0;
     if (micT !== micTo) { busy = true; micT = reduce ? micTo : clamp(micT + (micTo ? 1 : -1) * dt / 1.7); }
     placeMic(micT);
 
