@@ -382,10 +382,10 @@ function buildGadget(T, accent) {
 
   /* ---------- iPhone 18 Pro, for scale ---------- */
   // Measured from the top left corner, seen from the back, in mm. The top points to -z, the left to -x.
-  const phone = new T.Group(), phoneMats = [];
+  const phone = new T.Group();
   {
     const PW = 71.85, PL = 150.01, h = 8.75 * MM, X = l => (l - PW / 2) * MM, Z = t => (t - PL / 2) * MM;
-    const mat = (color, roughness, metalness) => { const m = new T.MeshStandardMaterial({ color, roughness, metalness }); phoneMats.push(m); return m; };
+    const mat = (color, roughness, metalness) => new T.MeshStandardMaterial({ color, roughness, metalness });
     const put = (g, m, shadow = true) => { const mesh = new T.Mesh(g, m); mesh.castShadow = shadow; mesh.receiveShadow = true; mesh.userData.part = 'phone'; phone.add(mesh); return mesh; };
     const alu = mat('#8b8e93', .36, .55), glass = mat('#83868b', .22, .1), line = mat('#4c4e52', .6, .2), rim = mat('#9a9da3', .2, 1);
     const black = mat('#050608', .08, .3), inner = mat('#15181f', .25, .5), iris = mat('#1a2140', .06, .7), deep = mat('#020203', .05, .2), band = mat('#75787d', .6, 0);
@@ -426,7 +426,7 @@ function buildGadget(T, accent) {
   }
 
   return {
-    W, D, H, parts, rotor, button, phone, phoneMats, body, lights, dot, seamMat, buttonMat, PORTS, drawWord,
+    W, D, H, parts, rotor, button, phone, body, lights, dot, seamMat, buttonMat, PORTS, drawWord,
     micHeight: MH, micRadius: MR, micDock: H - POCKET_DEPTH
   };
 }

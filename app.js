@@ -206,7 +206,7 @@
   const SHOTS = {
     start: { x: 0, y: 8, z: 44, w: 305, h: 250, polar: 1.0, turn: .74 },
     session: { x: 0, y: 8, z: 46, w: 305, h: 250, polar: .95, turn: .7 },
-    inside: { x: 0, y: 172, z: 0, w: 215, h: 400, polar: 1.2, turn: .62 }
+    inside: { x: -35, y: 150, z: 25, w: 275, h: 450, polar: 1.2, turn: .62 }
   };
   const MIDDLE = { base: 13, ssd: 8, board: 15, module: 24, heatsink: 37, fan: 48, lid: 44, mic: 62 };   // heights, for close-ups
   let mode = 'start', area = { x: 0, y: 0, w: 1, h: 1 }, shift = null;
@@ -356,7 +356,7 @@
   function hit(e) {
     at.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
     ray.setFromCamera(at, camera);
-    const found = ray.intersectObjects(mode === 'inside' ? opened : shut, true).find(h => mode !== 'inside' || !['phone', 'cable-mic'].includes(h.object.userData.part));
+    const found = ray.intersectObjects(mode === 'inside' ? opened : shut, true).find(h => mode !== 'inside' || h.object.userData.part !== 'cable-mic');
     const k = found ? found.object.userData.part : null;
     if (mode === 'inside' || !k) return k;
     // closed: the tray does nothing, and whatever shows through the vents counts as the lid
@@ -418,8 +418,6 @@
       p.mats.forEach(({ m, base }) => m.color.copy(base).multiplyScalar(p.dim));
     });
     const opened = open[1];
-    G.phone.visible = opened < .98;
-    G.phoneMats.forEach(m => { m.transparent = opened > .001; m.opacity = 1 - opened; });
 
     // cables
     for (const [k, c] of Object.entries(cables)) {
